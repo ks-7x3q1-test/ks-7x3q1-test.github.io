@@ -9,7 +9,8 @@
     belt:['Gürtel'], relics:['Relikte und Schätze',true], ritual:['Ritual'],
     dungeon:['Dungeon-Fortschritt'], boss:['Boss-Leben'], events:['Aktive Events',true],
     notifications:['Benachrichtigungen'],
-    menu:['Spielmenü'], controls:['Steuerung',true], cursor:['Spielcursor']
+    menu:['Spielmenü'], controls:['Steuerung',true], cursor:['Spielcursor'],
+    actionUlt:['Ulti'], actionSpec:['Spezial'], actionDash:['Dash'], actionAuto:['Auto-Angriff']
   };
   const defaults = Object.freeze({x:null,y:null,scale:1,opacity:1,hidden:false,collapsed:false,color:'#ffffff'});
   const profiles = ['desktop','mobile'];
@@ -18,14 +19,17 @@
   const clamp = (n,min,max) => Math.min(max,Math.max(min,n));
   const validNumber = (n,min,max,fallback) => typeof n==='number'&&Number.isFinite(n)?clamp(n,min,max):fallback;
   const known = id => Object.hasOwn(components,id);
+  const mobileAction = id => id.startsWith('action')&&id!=='actions';
+  const available = (id,p) => known(id)&&(!mobileAction(id)||p==='mobile');
+  const minimum = (id,p) => p==='mobile'&&id==='belt' ? .45 : .65;
   const profile = () => draft?.profile||(touch.matches?'mobile':'desktop');
   const empty = () => ({v:1,desktop:{},mobile:{}});
 
-  function component(raw,id) {
+  function component(raw,id,p) {
     if (!raw||typeof raw!=='object'||Array.isArray(raw)) return defaults;
     return {
       x:validNumber(raw.x,0,1,null), y:validNumber(raw.y,0,1,null),
-      scale:validNumber(raw.scale,.65,1.8,1), opacity:validNumber(raw.opacity,0,1,1),
+      scale:validNumber(raw.scale,minimum(id,p),1.8,1), opacity:validNumber(raw.opacity,0,1,1),
       hidden:raw.hidden===true, collapsed:components[id][1]===true&&raw.collapsed===true,
       color:id==='cursor'&&typeof raw.color==='string'&&/^#[a-f0-9]{6}$/i.test(raw.color)?raw.color.toLowerCase():'#ffffff'
     };
@@ -37,8 +41,8 @@
     try {data=JSON.parse(raw)} catch (_) {return result}
     if (data?.v!==1) return result;
     for (const p of profiles) for (const id of Object.keys(components)) {
-      if (data[p]&&Object.hasOwn(data[p],id)) {
-        const entry=component(data[p][id],id);
+      if (available(id,p)&&data[p]&&Object.hasOwn(data[p],id)) {
+        const entry=component(data[p][id],id,p);
         if (Object.keys(defaults).some(k=>entry[k]!==defaults[k])) result[p][id]=entry;
       }
     }
@@ -50,7 +54,7 @@
   let saved=normalize(read()), draft=null, hooks={}, editor=null, targets=null, recovery=null;
   let frame=0, area=null, gesture=null, resizeObserver;
   const nodes=new Set(), measured=new Map(), canvas=new Map(), buttons=new Map();
-  const value = id => known(id)?(draft?.layout||saved)[profile()][id]||defaults:defaults;
+  const value = id => available(id,profile())?(draft?.layout||saved)[profile()][id]||defaults:defaults;
   const shown = id => !!draft||!value(id).hidden;
   const opacity = id => draft?Math.max(.22,value(id).hidden ? .22 : value(id).opacity):value(id).opacity;
 
@@ -65,6 +69,14 @@
     editor.style.inset=[t,innerWidth-r,innerHeight-b,l].map(n=>n+'px').join(' ');
     return {x:l,y:t,w:Math.max(1,r-l),h:Math.max(1,b-t)};
   }
+  function minimumHitScale(node,id,box) {
+    if(profile()!=='mobile')return 0;
+    if(id==='map'||mobileAction(id))return Math.min(1,44/Math.min(box.width,box.height));
+    if(id!=='actions'&&id!=='menu')return 0;
+    const sizes=[...node.querySelectorAll('button,[role="button"]')]
+      .map(el=>Math.min(el.offsetWidth,el.offsetHeight)).filter(Boolean);
+    return sizes.length?Math.min(1,44/Math.min(...sizes)):0;
+  }
   function placement(id,base) {
     const active=value(id), limit=area;
     if(!limit||!base.w||!base.h) return {...base,scale:1};
@@ -76,7 +88,8 @@
   }
   function rect(id,base) {
     const config=value(id);
-    const box=config.x===null&&config.y===null&&config.scale===1?{...base,scale:1}:placement(id,base);
+    const customized=config.x!==null||config.y!==null||config.scale!==1;
+    const box=customized||id==='belt'&&profile()==='mobile' ? placement(id,base) : {...base,scale:1};
     if(draft) {
       const old=canvas.get(id);
       if(!old||['x','y','w','h'].some(k=>Math.abs(old[k]-box[k])>.75)) {
@@ -102,7 +115,8 @@
       if(!known(id))continue;
       if(!nodes.has(node)){nodes.add(node);resizeObserver.observe(node)}
       const config=value(id);
-      const styled=config!==defaults||draft||node.hasAttribute('data-hud-custom');
+      const active=available(id,profile());
+      const styled=active&&(config!==defaults||draft)||node.hasAttribute('data-hud-custom');
       if(!styled)continue;
       node.style.removeProperty('translate');
       node.style.removeProperty('scale');
@@ -111,21 +125,17 @@
       node.style.removeProperty('visibility');
       const quest=id==='mainQuest'||id==='sideQuests';
       if(quest)for(const property of ['position','top','left','width','max-height'])node.style.removeProperty(property);
-      node.toggleAttribute('data-hud-custom',config!==defaults||!!draft);
+      node.toggleAttribute('data-hud-custom',active&&(config!==defaults||!!draft));
+      node.toggleAttribute('data-hud-positioned',active&&(config.x!==null||config.y!==null||config.scale!==1));
       node.toggleAttribute('data-hud-collapsed',config.collapsed);
       if(config.collapsed)node.dataset.hudSummary=components[id][0];
       node.classList.toggle('ks-hud-hidden',!shown(id));
       if(!shown(id))node.style.visibility='hidden';
       if(opacity(id)!==1)node.style.opacity=opacity(id);
-      if(!node.getClientRects().length)continue;
+      if(!active||!node.getClientRects().length)continue;
       if(config.x!==null||config.y!==null||config.scale!==1){
         const b=node.getBoundingClientRect();
-        let minScale=0;
-        if(profile()==='mobile'&&['map','actions','menu'].includes(id)){
-          const targets=id==='map'?[node]:[...node.querySelectorAll('button,[role="button"]')];
-          const hitSizes=targets.map(el=>el.getBoundingClientRect()).filter(r=>r.width&&r.height);
-          if(hitSizes.length)minScale=Math.min(1,44/Math.min(...hitSizes.map(r=>Math.min(r.width,r.height))));
-        }
+        const minScale=minimumHitScale(node,id,b);
         const box=placement(id,{x:b.x,y:b.y,w:b.width,h:b.height,minScale});
         if(quest){
           Object.assign(node.style,{position:'fixed',left:box.x+'px',top:box.y+'px',width:b.width+'px',maxHeight:b.height+'px',transformOrigin:'top left',scale:box.scale});
@@ -133,7 +143,8 @@
           node.style.transformOrigin='center';
           node.style.scale=box.scale;
           const actual=node.getBoundingClientRect();
-          node.style.translate=(box.x-actual.x)+'px '+(box.y-actual.y)+'px';
+          const ancestorScale=mobileAction(id)?Number(node.parentElement.style.scale)||1:1;
+          node.style.translate=((box.x-actual.x)/ancestorScale)+'px '+((box.y-actual.y)/ancestorScale)+'px';
         }
       }
       if(draft) {
@@ -195,9 +206,16 @@
   }
   function syncFields() {
     const id=draft.id, current=value(id);
-    field('component').value=id;
+    const picker=field('component');
+    if(picker.dataset.profile!==draft.profile){
+      picker.replaceChildren(...Object.entries(components).filter(([id])=>available(id,draft.profile))
+        .map(([id,[label]])=>Object.assign(document.createElement('option'),{value:id,textContent:label})));
+      picker.dataset.profile=draft.profile;
+    }
+    picker.value=id;
     field('profile').value=draft.profile;
     field('preview').value=draft.scene;
+    field('scale').min=Math.round(minimum(id,draft.profile)*100);
     field('scale').value=Math.round(current.scale*100);
     field('opacity').value=Math.round(current.opacity*100);
     field('hidden').checked=current.hidden;
@@ -210,7 +228,7 @@
     updateOutputs();
   }
   function select(id) {
-    if(!known(id))return;
+    if(!available(id,draft.profile))return;
     draft.id=id;
     syncFields();
     schedule();
@@ -222,7 +240,7 @@
   }
   function patch(changes) {
     const id=draft.id;
-    const next=component({...value(id),...changes},id);
+    const next=component({...value(id),...changes},id,draft.profile);
     const settings=draft.layout[draft.profile];
     if(Object.keys(defaults).every(k=>next[k]===defaults[k]))delete settings[id];
     else settings[id]=next;
@@ -275,7 +293,15 @@
       field('scale').value=Math.round(value(draft.id).scale*100);
       updateOutputs();
     }else{
-      moveTo(box,anchor.x+dx,anchor.y+dy,field('snap').checked);
+      let x=anchor.x+dx,y=anchor.y+dy;
+      if(draft.profile==='mobile'&&event.pointerType==='touch'){
+        const edge=12;
+        if(event.clientX<=area.x+edge)x=area.x+box.w/2;
+        else if(event.clientX>=area.x+area.w-edge)x=area.x+area.w-box.w/2;
+        if(event.clientY<=area.y+edge)y=area.y+box.h/2;
+        else if(event.clientY>=area.y+area.h-edge)y=area.y+area.h-box.h/2;
+      }
+      moveTo(box,x,y,field('snap').checked);
     }
   }
   function finishDrag(event) {
@@ -351,7 +377,7 @@
         <button type="button" data-hud-edit="previewClean">Nur HUD</button><button type="button" data-hud-edit="fold" aria-label="Werkzeuge einklappen">▴</button></div></div>
         <div class="he-row"><label>Profil <select data-hud-edit="profile"><option value="desktop">PC</option><option value="mobile">Mobil</option></select></label>
         <label>Vorschau <select data-hud-edit="preview"><option value="overview">Übersicht</option><option value="dungeon">Dungeon</option><option value="boss">Bosskampf</option><option value="ritual">Ritual</option></select></label>
-        <label>Anzeige <select data-hud-edit="component">${Object.entries(components).map(([id,[label]])=>`<option value="${id}">${label}</option>`).join('')}</select></label>
+        <label>Anzeige <select data-hud-edit="component"></select></label>
         <button type="button" data-hud-edit="dock" aria-label="Werkzeuge auf die andere Seite verschieben">⇆ Werkzeuge</button></div>
       </header>
       <details class="he-inspector" open><summary>Werkzeuge</summary>
@@ -404,6 +430,7 @@
     field('profile').onchange=event=>{
       if(!profiles.includes(event.target.value))return;
       draft.profile=event.target.value;
+      if(!available(draft.id,draft.profile))draft.id='actions';
       document.body.dataset.hudEditorProfile=draft.profile;
       syncFields();schedule();
     };

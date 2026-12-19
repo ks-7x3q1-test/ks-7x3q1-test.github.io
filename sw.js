@@ -1,16 +1,16 @@
 // Klingensturm Service Worker
 // Bei jedem Update VERSION hochzählen, dann laden Handys die neue Version.
-const VERSION = 50;
+const VERSION = 51;
 const MUSIK = 'ks-test-musik-v1'; // Musik bleibt über Updates gespeichert (nur ändern, wenn sich Musik ändert)
 const CORE_FILES = [
   './manifest.json', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   './daten/grafik.js', './daten/sounds.js', './daten/bosse.js'
 ];
 // HTML und ausgelagerte Tabellen bilden einen Stand. SHA-256 über UTF-8-Text mit LF.
-const INDEX_DIGEST = '216ad23865c7e0b45135649534318c1c642fb24c28df97ed253c02abc294dd8a';
+const INDEX_DIGEST = 'e68c4840bf77255b874b5a1f8aeabf946ad97e37fbc3f3ffc93e69f12492b429';
 const CORE_DIGESTS = {
   './daten/hud-editor.css': '1dc88f0128ebe68225df08e3e9bec9a88337b5bb783003060037b30a876fa081',
-  './daten/hud-editor.js': 'b9021d09689e6947e4d910647961c78d0f0db6ae1ad571397c8d5f3d884d7ef2',
+  './daten/hud-editor.js': 'ac3e69121f2dd5ffabccd92980afaefb6cdbee8f612a59966cc4a2ae6f17713c',
   './': INDEX_DIGEST,
   './index.html': INDEX_DIGEST,
   './daten/loot.js': '43da753ce034f25c71be1e5cdb95ccdad928397d01e5a1801f123dccbafb8026',
