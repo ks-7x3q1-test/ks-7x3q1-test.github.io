@@ -180,7 +180,13 @@ body.wf .upside{border-width:16px!important}body.wf .kmFrame{border-width:3px}
 .kmL{display:flex;align-items:center;gap:8px;margin:3px 0}.kmP{flex:1;height:7px;background:#3a3026;border-radius:4px;overflow:hidden;min-width:40px}.kmP i{display:block;height:100%}
 .kmE{padding:18px;text-align:center;color:#bfae8a;border:1px dashed #5a4428;border-radius:10px}.kmEf{padding:2px 0}.kmEf.neg{color:#f99}
 /* Kleine Bildschirme: alle Angebotsdialoge wie das Truhen-Layout aus Update 83 (Kopf und Aktionen fest, Karten scrollen) */
-</style></head>
+</style><style>
+.ks-test-inline{display:none}
+body.touch #ksTestBadge{display:none}
+body.touch .ks-test-inline{display:inline-block;margin-inline-start:.35em;padding:1px 3px;border-radius:3px;background:#ffdc81;color:#211407;font:700 10px/1.2 system-ui;letter-spacing:normal;vertical-align:middle;white-space:nowrap;pointer-events:none}
+body.touch .hud-clock-frame>.ks-test-inline{margin-inline-start:0}
+</style>
+</head>
 <body>
 <small id="ksTestBadge" style="position:fixed;z-index:62;right:max(4px,env(safe-area-inset-right));bottom:max(2px,env(safe-area-inset-bottom));pointer-events:none;color:#211407;background:#ffdc81;padding:2px 6px;border-radius:4px;font:bold 11px system-ui">TEST · v10.02</small>
 <canvas id="c"></canvas>
@@ -246,7 +252,7 @@ body.wf .upside{border-width:16px!important}body.wf .kmFrame{border-width:3px}
 </div>
 <div id="menu" class="ov">
  <header id="menuHeader">
- <h1>KLINGENSTURM XV</h1>
+ <h1>KLINGENSTURM XV<small class="ks-test-inline">TEST</small></h1>
  <div id="souls"></div>
  <nav id="tabs" class="tabs" aria-label="Hauptmenü"></nav>
  </header>
@@ -397,7 +403,7 @@ if(!(location.origin==="https://ks-7x3q1-test.github.io"||(location.protocol==='
 const GAME_VERSION='10.02', UPDATE_NUMBER=85;
 let workerVersion='Kein aktiver Service Worker', workerWaiting=false;
 function renderVersionInfo(){
- const info=`TEST · v${GAME_VERSION} · iPhone 2 · Update ${UPDATE_NUMBER} · ${workerVersion}`;
+ const info=`TEST · v${GAME_VERSION} · iPhone 3 · Update ${UPDATE_NUMBER} · ${workerVersion}`;
  document.getElementById('menuVersion').textContent=info;
  for(const el of document.querySelectorAll('.optionsVersion')){
   el.textContent=`${info} · Browser: ${navigator.onLine?'Online':'Offline'}${workerWaiting?' · Update wartet':''}`;
@@ -5135,7 +5141,7 @@ function beltRect(items=GR?.belt,custom=true){
  const n=6,scale=Math.min(innerWidth/1500,innerHeight/850),mobile=hudMobile(),rows=(items?.length||0)>n?2:1,
   size=mobile?clamp(innerWidth*.061,38,45):clamp(scale*51,38,124),gap=size*.13,w=n*(size+gap)-gap,h=rows===2?size*2+gap:size,
   margin=Math.max(hudSafeBottom,8),bottom=mobile?Math.max(hudSafeBottom,5)+3:Math.max(margin+37,hudControlsBottom),
-  base={x:mobile?Math.max(hudSafeLeft+5,Math.min((WW*ZOOMZ-w)/2,WW*ZOOMZ-w-hudSafeRight-181)):(WW*ZOOMZ-w)/2,y:H*ZOOMZ-h-bottom,w,h},
+  base={x:mobile?Math.max(hudSafeLeft+5,Math.min((WW*ZOOMZ-w)/2,WW*ZOOMZ-w-Math.max(10,hudSafeRight)-216)):(WW*ZOOMZ-w)/2,y:H*ZOOMZ-h-bottom,w,h},
   b=(custom&&window.KSHudEditor?.rect('belt',base))||base,sz=size*(b.scale??1)/ZOOMZ,g=gap*(b.scale??1)/ZOOMZ;
  return{n,sz,g,x0:b.x/ZOOMZ,y0:b.y/ZOOMZ+(rows===2?sz+g:0)}
 }
@@ -7289,17 +7295,41 @@ function ttHide(){ttEl.style.display='none';ttTouchTarget=null;clearTimeout(ttT)
 function ttShowTouch(target){
  const vv=window.visualViewport;
  const style=getComputedStyle(ttEl),safe=edge=>parseFloat(style.getPropertyValue('--tip-'+edge))||0;
- const x0=Math.max((vv?.offsetLeft||0)+4,safe('left')),
+ let x0=Math.max((vv?.offsetLeft||0)+4,safe('left')),
   y0=Math.max((vv?.offsetTop||0)+4,safe('top')),
   x1=Math.min((vv?.offsetLeft||0)+(vv?.width||innerWidth)-4,innerWidth-safe('right')),
   y1=Math.min((vv?.offsetTop||0)+(vv?.height||innerHeight)-4,innerHeight-safe('bottom'));
+ const inventory=TOUCH?target.closest?.('#inv'):null;
+ if(inventory){
+  const body=inventory.querySelector('.icols')?.getBoundingClientRect();
+  if(body){x0=Math.max(x0,body.left+3);y0=Math.max(y0,body.top+3);x1=Math.min(x1,body.right-3);y1=Math.min(y1,body.bottom-3)}
+  if(x1-x0<60||y1-y0<24)return;
+ }
  ttEl.innerHTML=target.dataset.tip;
  ttEl.style.maxWidth=Math.max(1,Math.min(260,x1-x0))+'px';
  ttEl.style.maxHeight=Math.max(1,y1-y0)+'px';
  ttEl.style.display='block';
  const r=target.getBoundingClientRect(),w=ttEl.offsetWidth,h=ttEl.offsetHeight;
- ttEl.style.left=clamp(r.left+(r.width-w)/2,x0,Math.max(x0,x1-w))+'px';
- ttEl.style.top=clamp(r.top-h-6>=y0?r.top-h-6:r.bottom+6,y0,Math.max(y0,y1-h))+'px';
+ const x=clamp(r.left+(r.width-w)/2,x0,Math.max(x0,x1-w));
+ const y=clamp(r.top-h-6>=y0?r.top-h-6:r.bottom+6,y0,Math.max(y0,y1-h));
+ let position=[x,y];
+ if(inventory){
+  const controls=[r,...Array.from(inventory.querySelectorAll('.ibtns button,.imove-status button,#invReserveFilter'))
+   .filter(el=>el.getClientRects().length).map(el=>el.getBoundingClientRect())];
+  const overlap=([left,top])=>controls.reduce((sum,c)=>sum+
+   Math.max(0,Math.min(left+w,c.right)-Math.max(left,c.left))*
+   Math.max(0,Math.min(top+h,c.bottom)-Math.max(top,c.top)),0);
+  const candidates=[[x,r.top-h-6],[x,r.bottom+6],[r.left-w-6,y],[r.right+6,y],[x,y0],[x,y1-h]];
+  let score=overlap(position);
+  for(const [left,top] of candidates){
+   if(score===0)break;
+   const next=[clamp(left,x0,Math.max(x0,x1-w)),clamp(top,y0,Math.max(y0,y1-h))];
+   const nextScore=overlap(next);
+   if(nextScore<score){position=next;score=nextScore}
+  }
+ }
+ ttEl.style.left=position[0]+'px';
+ ttEl.style.top=position[1]+'px';
  ttTouchTarget=target;ttT=setTimeout(ttHide,3500);
 }
 function ttAbil(n){const u=BYN[n];if(!u)return '';const l=lv[n]||0;return `<b>${n}</b> <small>Stufe ${l}/${u.max||'∞'}</small><br>${u.d||''}${u.stat?'':'<br><small style="opacity:.7">Wirkung pro Stufe</small>'}`}
@@ -7631,25 +7661,35 @@ body.touch #knav{overflow:visible;flex-wrap:wrap;justify-content:flex-end;gap:3p
 body.touch #knav button{min-width:44px;min-height:44px;padding:2px 6px;font-size:16px;margin:0}
 body.touch #knav button .l,body.touch #knav button.on .l{display:none}
 body.touch #knav button.x{color:#ffd7ce;border-color:#a55}
-body.touch #inv .isub{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));order:1;flex:1 1 100%;gap:3px;overflow:visible}
-body.touch #inv .isub button{padding:3px 1px;min-height:44px;min-width:0;margin:0;font:650 clamp(10px,2.4vw,14px)/1.15 system-ui;white-space:normal;overflow-wrap:anywhere}
+body.touch #inv .ihead{row-gap:2px;margin-bottom:2px;padding-bottom:2px}
+body.touch #inv .ihead>b{font-size:16px}
+body.touch #inv #knav button{min-height:40px;padding-block:0;font-size:15px}
+body.touch #inv .isub{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));order:1;flex:1 1 100%;gap:2px;overflow:visible}
+body.touch #inv .isub button{padding:2px 1px;min-height:40px;min-width:0;margin:0;font:650 clamp(10px,2.4vw,13px)/1.12 system-ui;white-space:normal;overflow-wrap:anywhere}
 body.touch #inv .icols{gap:4px;padding:1px}
 body.touch #inv .ipan{padding:4px 6px}
 body.touch #inv .ipan h3{margin:4px 0;font-size:15px}
 body.touch #inv .ifig{gap:5px}
 body.touch #inv .ifig-eq{column-gap:4px;grid-template-columns:auto minmax(0,105px) auto}
 body.touch #inv .ifig-eq canvas{width:100%;height:auto}
-body.touch #inv .ifig-eq button.islot,body.touch #inv .ires-group button.islot{width:44px;height:44px;box-sizing:border-box}
-body.touch #inv .ifig-eq button.islot img,body.touch #inv .ires-group button.islot img{width:25px!important;height:25px!important}
+body.touch #inv .ifig-eq button.islot,body.touch #inv .inv-special-weapons button.islot{display:flex;flex-direction:column;width:48px;min-height:48px;height:auto;box-sizing:border-box;padding:2px 0}
+body.touch #inv .ifig-eq button.islot .iico,body.touch #inv .inv-special-weapons button.islot .iico{font-size:20px;line-height:1}
+body.touch #inv .ifig-eq button.islot img,body.touch #inv .inv-special-weapons button.islot img{width:22px!important;height:22px!important;vertical-align:middle}
+body.touch #inv :is(.ifig-eq,.inv-special-weapons,.ipR) button.islot small{position:static;max-width:100%;box-sizing:border-box;font-size:9px;line-height:1.12;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+body.touch #inv .ipR button.islot{display:flex;flex-direction:column;width:48px;min-height:48px;height:auto;box-sizing:border-box}
+body.touch #inv .ipR button.islot .iico{font-size:22px;line-height:1}
+body.touch #inv .ipR button.islot img{width:24px!important;height:24px!important;vertical-align:middle}
 body.touch #inv .icol{gap:3px}
 body.touch #inv .inv-special-weapons,body.touch #inv .inv-set-overview{padding:5px;margin:0;min-width:0}
 body.touch #inv :is(.inv-special-weapons,.inv-set-overview)>h4{margin:3px 0}
-body.touch #inv .istat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));align-items:start;gap:4px 12px}
+body.touch #inv .ipL>h3{font-size:13px;margin:2px 0 3px}
+body.touch #inv .ichead{font-size:12px;line-height:1.25;margin-bottom:2px}
+body.touch #inv .istat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:3px 8px}
 body.touch #inv .itab{font-size:13px;width:100%}
 body.touch #inv .itab :is(td,th){padding:3px;overflow-wrap:anywhere}
 body.touch #inv .ires-groups{overflow:visible;max-height:none;min-height:0;grid-template-columns:repeat(auto-fit,minmax(min(136px,100%),1fr));gap:7px}
 body.touch #inv .ires-group .irow{gap:3px;margin-bottom:2px}
-body.touch #inv .ires-capacity{width:14px;height:24px;align-self:center;border-width:1px}
+body.touch #inv .ires-capacity{width:32px;height:34px;align-self:center;box-sizing:border-box;border-width:1px}
 body.touch #inv .irow{gap:4px}
 body.touch #inv .ibelt .irow{grid-template-columns:repeat(auto-fit,minmax(44px,1fr));max-width:100%}
 body.touch #inv .ipD,body.touch #inv .icmp{padding:4px}
@@ -7684,7 +7724,7 @@ body.touch #ttip{--tip-top:env(safe-area-inset-top,0px);--tip-right:env(safe-are
  body.touch #inv .iwin[data-st=eq] .ifig{display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);align-content:start;align-items:start}
  body.touch #inv .ifig>h3{grid-column:1/-1}
  body.touch #inv .ifig-eq{grid-row:2 / span 2}
- body.touch #inv .ifig .icol{display:grid;grid-template-columns:repeat(2,44px)}
+ body.touch #inv .ifig .icol{display:grid;grid-template-columns:repeat(2,48px)}
 }
 `;document.head.appendChild(style)}
 const gDescK=gDesc;gDesc=function(it){let h=gDescK(it);try{if(gSetDef(it?.set)){const n=gSetCount()[it.set]||0,L=gSetLines(it.set,n);if(L&&h.includes(L))h=h.replace(L,`<details class="gsd"><summary><small>Set-Boni anzeigen</small></summary>${L}</details>`)}}catch(_){}return h};
@@ -8976,7 +9016,7 @@ combatHud.id='combatHud';combatHud.hidden=true;
 combatHud.innerHTML=`
  <div class="hud-player"><section class="hud-box" data-hud-component="player"><b data-hud="player"></b><div class="hud-life"><progress aria-label="Leben" max="1"></progress><span data-hud="life"></span></div><progress class="hud-xp" aria-label="Erfahrung" max="1"></progress><span data-hud="weapon"></span><span data-hud="danger"></span><span data-hud="ally"></span></section>
  <div class="hud-effect-panel" data-hud-component="effects"><div class="hud-effects"></div><details class="hud-box hud-more" hidden><summary></summary><div></div></details><div class="hud-box hud-effect-info" hidden></div></div></div>
- <div class="hud-clock-frame"><div class="hud-clock hud-box" data-hud-component="clock"><strong data-hud="clock"></strong></div><small class="hud-box hud-events" data-hud="events" data-hud-component="events" hidden></small></div>
+ <div class="hud-clock-frame"><div class="hud-clock hud-box" data-hud-component="clock"><strong data-hud="clock"></strong></div><small class="ks-test-inline">TEST</small><small class="hud-box hud-events" data-hud="events" data-hud-component="events" hidden></small></div>
  <aside class="hud-sidebar"><button class="hud-map" type="button" aria-label="Weltkarte öffnen" data-hud-component="map"></button>
  <details class="hud-goals hud-box"><summary>Aufgaben</summary><div class="hud-goal-body"><section class="hud-main-goal" data-hud-component="mainQuest"></section><section class="hud-side-list" data-hud-component="sideQuests"></section></div></details></aside>
  <div class="hud-actions" data-hud-component="actions"><button type="button" data-action="ult" data-hud-component="actionUlt"></button><button type="button" data-action="spec" data-hud-component="actionSpec"></button><button type="button" data-action="dash" data-hud-component="actionDash"></button><button type="button" data-action="auto" data-hud-component="actionAuto" aria-label="Auto-Angriff" hidden>🎯</button></div>
@@ -9042,10 +9082,37 @@ function runHudAction(e){
  hudActions().find(a=>a.id===key)?.action();
 }
 hudActionButtons.onclick=runHudAction;
-if(TOUCH)hudActionButtons.addEventListener('touchstart',e=>{
- if(!e.target.closest('button')||hudEditing())return;
- e.preventDefault();e.stopPropagation();runHudAction(e);
-},{passive:false});
+if(TOUCH){
+ const pressing=new Map();
+ hudActionButtons.addEventListener('touchstart',e=>{
+  const button=e.target.closest('button');
+  if(!button||hudEditing())return;
+  e.preventDefault();e.stopPropagation();
+  for(const touch of e.changedTouches)pressing.set(touch.identifier,button);
+  button.classList.add('on');
+  runHudAction(e);
+ },{passive:false});
+ const release=e=>{
+  for(const touch of e.changedTouches){
+   const button=pressing.get(touch.identifier);
+   pressing.delete(touch.identifier);
+   if(button&&![...pressing.values()].includes(button))button.classList.remove('on');
+  }
+ };
+ hudActionButtons.addEventListener('touchend',release);
+ hudActionButtons.addEventListener('touchcancel',release);
+ addEventListener('blur',()=>{
+  for(const button of pressing.values())button.classList.remove('on');
+  pressing.clear();
+ });
+}
+function setTouchActionFace(button,icon,caption){
+ const mark='touch|'+icon+'|'+caption;
+ if(button.dataset.mark===mark)return;
+ if(button.dataset.mark?.startsWith('touch|'))button.lastChild.textContent=caption;
+ else button.replaceChildren(Object.assign(document.createElement('span'),{textContent:icon}),document.createTextNode(caption));
+ button.dataset.mark=mark;
+}
 function renderHudGoals(goal,sideGoals){
  const body=hudGoals.lastElementChild,key=JSON.stringify([goal,sideGoals]);
  if(body.dataset.key===key)return;
@@ -9130,12 +9197,14 @@ function updateCombatHud(){
  combatHud.dataset.size=M.hudSize??1;
  combatHud.style.setProperty('--hud-opacity',[.53,.76,.93][M.hudOpacity??1]??.76);
  combatHud.dataset.mapSize=M.hudMapSize??1;
- combatHud.classList.toggle('hud-mobile',hudMobile());combatHud.classList.toggle('hud-preview',sample);
+ const mobile=hudMobile();
+ combatHud.classList.toggle('hud-mobile',mobile);combatHud.classList.toggle('hud-preview',sample);
  combatHud.dataset.touchSize=M.hudTouchSize??1;
  const autoButton=combatHud.querySelector('[data-action=auto]');
- autoButton.hidden=!hudMobile();
+ autoButton.hidden=!mobile;
  autoButton.setAttribute('aria-pressed',String(tcAuto));
  autoButton.title='Auto-Angriff '+(tcAuto?'an':'aus');
+ if(mobile)setTouchActionFace(autoButton,'🎯',tcAuto?'Auto an':'Auto aus');
  const player=sample?{lvl:18,hp:288,maxHp:340,xp:64,next:100}:p,weapon=sample?WPN[0]:W;
  hudPart('player').textContent=(sample?CLS[0].n:CL.n)+' · Lv '+player.lvl+(!sample&&cycle>1?' · Zyklus '+cycle:'');
  hudPart('life').textContent=fmt(Math.ceil(player.hp))+' / '+fmt(player.maxHp);
@@ -9213,9 +9282,15 @@ function updateCombatHud(){
  for(const a of hudActions(sample)){
   const b=combatHud.querySelector('[data-action="'+a.id+'"]');
   const label=a.name+' · '+a.status+' — '+a.desc;
-  b.title=label;b.setAttribute('aria-label',label);b.classList.toggle('ready',a.ready);b.classList.toggle('neg',!!a.blocked);
-  const caption=a.icon+' '+(a.id==='dash'?'Dash':hudMobile()?(a.id==='ult'?'Ulti':'Spezial'):a.key),mark=caption+'|'+a.status;
-  if(b.dataset.mark!==mark){b.dataset.mark=mark;b.replaceChildren(document.createTextNode(caption),Object.assign(document.createElement('small'),{textContent:a.status}))}
+  b.title=label;b.setAttribute('aria-label',label);b.classList.toggle('ready',!mobile&&a.ready);b.classList.toggle('neg',!mobile&&!!a.blocked);
+  b.classList.toggle('rdy',mobile&&a.id==='ult'&&a.ready);
+  const cooling=mobile&&(a.id==='dash'?(sample?0:p.dashCd)>0:a.id==='spec'&&(sample?8:specCd)>0);
+  b.classList.toggle('cd',cooling);
+  if(mobile)setTouchActionFace(b,a.icon,a.id==='ult'?'Ulti':a.id==='dash'?'Dash':cooling?a.status:'Spezial');
+  else{
+   const caption=a.icon+' '+(a.id==='dash'?'Dash':a.key),mark=caption+'|'+a.status;
+   if(b.dataset.mark!==mark){b.dataset.mark=mark;b.replaceChildren(document.createTextNode(caption),Object.assign(document.createElement('small'),{textContent:a.status}))}
+  }
  }
  combatHud.querySelector('[data-menu=inv]').disabled=!sample&&!GR;
  combatHud.querySelector('[data-menu=map]').disabled=!sample&&!kmCan('map');
@@ -9310,15 +9385,20 @@ function leaveHudEditor(){
 .touch #combatHud{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 #combatHud.hud-mobile .hud-player{width:max(136px,calc(min(34vw - var(--hud-left) - 5px,235px) * .65))}
 #combatHud.hud-mobile [data-menu=map],.touch #tc :is(#tcPause,#tcInv,#tcSbx){display:none!important}
-#combatHud.hud-mobile .hud-actions{--action-size:46px;top:auto;right:var(--hud-right);bottom:var(--hud-bottom);transform:none;display:grid;grid-template-columns:48px 56px 48px;grid-template-areas:". ult ." "spec dash attack";align-items:end;justify-items:center;gap:4px}
-#combatHud.hud-mobile[data-touch-size="0"] .hud-actions{--action-size:44px}
-#combatHud.hud-mobile[data-touch-size="2"] .hud-actions{--action-size:48px}
-#combatHud.hud-mobile .hud-actions button{display:grid;place-content:center;box-sizing:border-box;width:var(--action-size);height:var(--action-size);min-height:0;padding:2px;border-radius:50%;font-size:10px;line-height:1.11;text-align:center}
-#combatHud.hud-mobile .hud-actions [data-action=ult]{grid-area:ult}
-#combatHud.hud-mobile .hud-actions [data-action=spec]{grid-area:spec}
-#combatHud.hud-mobile .hud-actions [data-action=dash]{grid-area:dash;width:calc(var(--action-size) + 8px);height:calc(var(--action-size) + 8px)}
-#combatHud.hud-mobile .hud-actions [data-action=auto]{grid-area:attack;font-size:18px}
-#combatHud.hud-mobile .hud-actions [data-action=auto][aria-pressed=true]{background:#715525d9;border-color:#ffd75a}
+/* Originale Touch-Buttonoptik aus U83. Offsetbasis der Gruppe ist 10px rechts/unten. */
+#combatHud.hud-mobile .hud-actions{top:auto;right:max(10px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));width:202px;height:128px;display:block;transform:none;transform-origin:right bottom}
+#combatHud.hud-mobile[data-touch-size="0"] .hud-actions{transform:scale(.9565)}
+#combatHud.hud-mobile[data-touch-size="2"] .hud-actions{transform:scale(1.0435)}
+#combatHud.hud-mobile .hud-actions button{position:absolute;box-sizing:content-box;appearance:none;min-height:0;padding:0;pointer-events:auto;touch-action:none;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;
+ background:rgba(20,16,30,.45);border:2px solid rgba(255,255,255,.35);color:#fff;font:bold 10px system-ui;text-shadow:0 1px 2px #000;box-shadow:0 2px 8px #0006;opacity:var(--touch-action-opacity,1)}
+#combatHud.hud-mobile .hud-actions button span{font-size:20px;line-height:1}
+#combatHud.hud-mobile .hud-actions .rdy{border-color:#f6f;box-shadow:0 0 14px #f6f;background:rgba(160,60,200,.5)}
+#combatHud.hud-mobile .hud-actions .cd{opacity:calc(.45 * var(--touch-action-opacity,1))}
+#combatHud.hud-mobile .hud-actions :is(.on,[aria-pressed=true]){background:rgba(255,215,90,.45);border-color:#ffd75a}
+#combatHud.hud-mobile .hud-actions [data-action=ult]{right:2px;bottom:66px;width:58px;height:58px}
+#combatHud.hud-mobile .hud-actions [data-action=spec]{right:140px;bottom:2px;width:58px;height:58px}
+#combatHud.hud-mobile .hud-actions [data-action=dash]{right:62px;bottom:2px;width:70px;height:70px}
+#combatHud.hud-mobile .hud-actions [data-action=auto]{right:0;bottom:0;width:52px;height:52px}
 #combatHud.hud-mobile .hud-controls{max-width:34vw;bottom:calc(var(--hud-bottom) + 77px);font-size:10px;line-height:1.15}
 #combatHud.hud-mobile .hud-controls span{white-space:normal}
 #combatHud.hud-mobile .hud-menu{left:var(--hud-left);right:auto;bottom:calc(var(--hud-bottom) + 55px)}

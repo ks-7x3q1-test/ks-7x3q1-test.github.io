@@ -122,6 +122,7 @@
       node.style.removeProperty('scale');
       node.style.removeProperty('transform-origin');
       node.style.removeProperty('opacity');
+      if(mobileAction(id))node.style.removeProperty('--touch-action-opacity');
       node.style.removeProperty('visibility');
       const quest=id==='mainQuest'||id==='sideQuests';
       if(quest)for(const property of ['position','top','left','width','max-height'])node.style.removeProperty(property);
@@ -131,7 +132,10 @@
       if(config.collapsed)node.dataset.hudSummary=components[id][0];
       node.classList.toggle('ks-hud-hidden',!shown(id));
       if(!shown(id))node.style.visibility='hidden';
-      if(opacity(id)!==1)node.style.opacity=opacity(id);
+      if(opacity(id)!==1){
+        if(mobileAction(id))node.style.setProperty('--touch-action-opacity',opacity(id));
+        else node.style.opacity=opacity(id);
+      }
       if(!active||!node.getClientRects().length)continue;
       if(config.x!==null||config.y!==null||config.scale!==1){
         const b=node.getBoundingClientRect();
@@ -143,7 +147,8 @@
           node.style.transformOrigin='center';
           node.style.scale=box.scale;
           const actual=node.getBoundingClientRect();
-          const ancestorScale=mobileAction(id)?Number(node.parentElement.style.scale)||1:1;
+          const parent=node.parentElement;
+          const ancestorScale=mobileAction(id)?(parent.getBoundingClientRect().width/parent.offsetWidth||1):1;
           node.style.translate=((box.x-actual.x)/ancestorScale)+'px '+((box.y-actual.y)/ancestorScale)+'px';
         }
       }
@@ -224,6 +229,7 @@
     field('color').value=current.color;
     field('color').closest('label').hidden=id!=='cursor';
     field('undo').disabled=!draft.undo.length;
+    field('resetAll').textContent=draft.profile==='mobile'?'Mobilprofil zurücksetzen':'Alles zurücksetzen';
     field('apply').textContent=draft.readOnly?'Vorschau schließen':'Übernehmen';
     updateOutputs();
   }
@@ -446,7 +452,12 @@
     field('down').onclick=()=>nudge(0,4);
     field('right').onclick=()=>nudge(4,0);
     field('reset').onclick=()=>{remember();delete draft.layout[draft.profile][draft.id];syncFields();schedule()};
-    field('resetAll').onclick=()=>{remember();draft.layout=empty();syncFields();schedule()};
+    field('resetAll').onclick=()=>{
+      remember();
+      if(draft.profile==='mobile')draft.layout.mobile={};
+      else draft.layout=empty();
+      syncFields();schedule();
+    };
     field('guides').onchange=event=>{targets.querySelector('.he-guides').hidden=!event.target.checked};
     for(const name of ['hidden','collapsed'])field(name).onchange=event=>{remember();patch({[name]:event.target.checked})};
     field('color').onchange=event=>{remember();patch({color:event.target.value})};
