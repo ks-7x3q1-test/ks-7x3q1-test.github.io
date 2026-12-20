@@ -138,6 +138,7 @@ body.wf .item.sel{filter:brightness(1.2) drop-shadow(0 0 8px #fc3a)}
 </style><style>/* ===== SELTENHEIT AUF KARTEN ===== */
 .card{position:relative;--rc:#9a9a9a}
 .card.rare{--rc:#4aa8ff}.card.leg{--rc:#ffb000}.card.myth{--rc:#c060ff}.card.div{--rc:#fff2a0}.card.evo{--rc:#ff7a30}.card.ura{--rc:#40f0ff}.card.aeon{--rc:#ff4fd0}.card.prim{--rc:#ffffff}
+.ability-identity{display:inline-block;color:var(--ability-color,#d8deee);border-inline-start:3px solid currentColor;padding-inline-start:.4em;font-size:.92em;line-height:1.35}
 .card::after{position:absolute;top:-11px;left:50%;transform:translateX(-50%);font:bold 11px system-ui;letter-spacing:1px;padding:2px 10px;border-radius:9px;background:#1a120a;color:var(--rc);border:2px solid var(--rc);white-space:nowrap;z-index:2;content:'GEWÖHNLICH'}
 .card.rare::after{content:'SELTEN'}.card.leg::after{content:'★ LEGENDÄR'}.card.myth::after{content:'✦ MYTHISCH'}.card.div::after{content:'☀ GÖTTLICH'}.card.evo::after{content:'⚡ FUSION'}.card.ura::after{content:'✸ URALT'}.card.aeon::after{content:'✺ ÄONISCH'}.card.prim::after{content:'✹ URSPRÜNGLICH'}
 .card.noR::after{display:none}
@@ -409,7 +410,7 @@ const GAME_VERSION='10.04', UPDATE_NUMBER=87;
 const SAVE_HANDOFF_VERSION=3;
 let workerVersion='Kein aktiver Service Worker', workerWaiting=false;
 function renderVersionInfo(){
- const info=`TEST · v${GAME_VERSION} · U87 Sandbox · Update ${UPDATE_NUMBER} · ${workerVersion}`;
+ const info=`TEST · v${GAME_VERSION} · U87 Gameplay · Update ${UPDATE_NUMBER} · ${workerVersion}`;
  document.getElementById('menuVersion').textContent=info;
  for(const el of document.querySelectorAll('.optionsVersion')){
   el.textContent=`${info} · Browser: ${navigator.onLine?'Online':'Offline'}${workerWaiting?' · Update wartet':''}`;
@@ -702,6 +703,35 @@ function arenaClamp(o){const dx=o.x-AX,dy=o.y-AY,d=Math.hypot(dx,dy);if(d>ARR-o.
 {const G={'Rostiges Schwert':'schwert','Kriegsaxt':'axt','Zwillingsdolche':'dolch','Langspeer':'speer','Flammenschwert':'schwert','Eisbrecher':'hammer','Henkersbeil':'axt','Donnerhammer':'hammer','Sense des Todes':'sense','Weltenklinge':'schwert','Götterbrecher':'hammer','Klinge des Anbeginns':'schwert','Frostzahn':'schwert','Höllenklinge':'schwert','Sternensplitter':'dolch','Seelenschnitter':'sense'};WPN.forEach((w,i)=>{w.g=w.g||G[w.n]||'schwert';w.wpn=1;w.base=i})}
 const WG={schwert:['Schwert','⚔','sword'],axt:['Axt','🪓','axe'],dolch:['Dolch','🗡','dagger'],speer:['Speer','🔱','spear'],hammer:['Hammer','🔨','hammer'],sense:['Sense','🌙','scythe'],keule:['Keule','🏏','club'],stab:['Stab','🪄','staff'],bogen:['Bogen','🏹','bow']};
 const CPREF={krieger:'schwert',berserk:'axt',assassine:'dolch',paladin:'hammer',nekro:'sense',magier:'stab',waldlaeufer:'speer',blutmagier:'sense',ewiger:'schwert'};
+const WEAPON_GUIDE={
+ krieger:['Schwerter treffen breite Gegnergruppen','w_breitschwert','w_langspeer'],
+ magier:['Stäbe ergänzen die zielsuchenden Arkangeschosse','w_feuerstab','w_froststab'],
+ assassine:['Dolche bringen schnelle Treffer für Krit-Builds','w_zwillingsdolche','w_jagdmesser'],
+ paladin:['Hämmer verbinden Flächentreffer mit dem heilenden Lichthammer','w_kriegshammer','w_donnerhammer'],
+ nekro:['Sensen und ihre Flächentreffer ergänzen Explosive Tode','w_sichel','w_sense_des_todes'],
+ berserk:['Äxte verbinden kräftige Einzeltreffer mit Flächenschaden','w_kriegsaxt','w_drachenaxt'],
+ waldlaeufer:['Bögen halten Gegner mit durchdringenden Pfeilen auf Abstand','w_jagdbogen','w_langbogen'],
+ ewiger:['Schwerter lösen durchdringende, zielsuchende Sternensicheln aus','w_breitschwert','w_flammenschwert'],
+ blutmagier:['Sensen lösen Blutlanzen aus und können den Lebensraub ergänzen','w_sichel','w_blutsense']
+};
+const WEAPON_ON_HIT={burn:'Setzt verwundbare Gegner in Brand',freeze:'Verlangsamt getroffene Gegner',execute:'Richtet normale Gegner unter 15 % Leben hin',thunder:'Treffer können Kettenblitze auslösen',wave:'Angriffe erzeugen zusätzliche Klingenwellen'};
+const WEAPON_GROUP_EFFECT={speer:'Zusätzlicher durchdringender Stoß',stab:'Zusatzgeschoss bei jedem zweiten Angriff',bogen:'Zusätzliche Pfeile',hammer:'Flächenschlag bei jedem dritten Angriff',sense:'Rundumschlag bei jedem zweiten Angriff',axt:'Rundumschlag bei jedem vierten Angriff',keule:'Kann einen nahen normalen Gegner mit jedem dritten Angriff verlangsamen',armbrust:'Zusätzliche durchdringende Bolzen',wurf:'Zusätzliche Wurfgeschosse',klauen:'Zusätzliche Treffer am nächsten Ziel',peitsche:'Linienangriff mit hoher Reichweite'};
+const WEAPON_SPECIAL_EFFECT={
+ w_drachenzahn:'Feuerfächer bei jedem dritten Angriff',w_ahnenfaust:'Flächenschlag und Kettenblitz bei jedem Angriff',
+ w_mondsichel:'Rundumschlag bei jedem Angriff',w_blutdurst:'Lässt nahe Gegner bluten und erhöht den Lebensraub',
+ w_weltenspalter:'Langer Linienangriff bei jedem Angriff',w_sternenspeer:'Durchdringender Stoß und drei zielsuchende Sterne',
+ w_frostseele:'Eissplitter bei jedem Angriff',w_windfluesterer:'Zusätzlicher Fächer aus drei durchdringenden Pfeilen',
+ w_splitterbolzer:'Zusätzliche Bolzen explodieren beim ersten Treffer',w_bumerang:'Zusätzliches durchdringendes Wurfgeschoss',
+ w_bestienklauen:'Zusätzliche Treffer am nächsten Ziel lassen es bluten',w_schattenkrallen:'Vier zusätzliche Treffer am nächsten Ziel, Blutung und Ausweichbonus',
+ w_dornenpeitsche:'Linienangriff mit Giftwirkung',w_kettenpeitsche:'Linienangriff mit größerer Reichweite',w_hoellenpeitsche:'Weitreichender Linienangriff setzt Gegner in Brand'
+};
+const weaponGroupName=group=>WG[group]?.[0]??group;
+function weaponClassGuide(classId){
+ const [reason,...examples]=WEAPON_GUIDE[classId];
+ const names=examples.map(id=>wById(id).n).join(' oder ');
+ return `<span class="sub"><b>Waffenempfehlung</b> · ${reason}. Zum Beispiel ${names}.</span><span class="sub"><b>Klassenangriff bei</b> ${weaponGroupName(CPREF[classId])} · Weitere Waffengruppen sind frei wählbar.</span>`;
+}
+function weaponEffects(w){return [WEAPON_ON_HIT[w.sp],WEAPON_SPECIAL_EFFECT[w.id]||WEAPON_GROUP_EFFECT[w.g]].filter(Boolean)}
 const WAF={dmg:['⚔ Schaden',.06,1],atk:['⚡ Angriffstempo',.05,1],crit:['🎯 Krit-Chance',.03,1],critD:['💥 Krit-Schaden',.15,1],ls:['🩸 Lebensraub',.015,1],range:['📏 Reichweite',.06,1]};
 function wMk(b,aff){if(!b)b=wStd();const w={...b,base:WPN.indexOf(b)>=0?WPN.indexOf(b):b.base,wpn:1};if(aff===undefined){aff={};const ks=Object.keys(WAF);for(let i=0;i<b.r&&ks.length;i++){const k=ks.splice(Math.floor(runRandom()*ks.length),1)[0];aff[k]=WAF[k][1]*(1+b.r*.25)*rnd(.7,1.2)}}w.aff=aff||{};return w}
 function wBase(w){return w&&w.base!=null?w.base:WPN.indexOf(w)}
@@ -717,7 +747,12 @@ function offerArmor(a){if(a===AR){aRef++;snd('forge');if(aRef>=3&&AR.r<4){setEq(
 const WRN=['Gewöhnlich','Selten','Legendär','Mythisch','Göttlich'],WCOL=['#ddd','#7bf','#fc3','#f8e','#fff7a0'];
 function revH(h){if(h.rev||h.area)return;if(mode==='sandbox'){h.rev=true;return}const a=rnd(0,TAU),r=rnd(150,420);h.area={x:h.x+Math.cos(a)*r,y:h.y+Math.sin(a)*r}}
 function rollWeapon(a,b){let r=a;while(r<b&&runRandom()<LOOT.step)r++;return wMk(choice(WPN.filter(w=>w.r===r&&!w.noDrop)))}
-const wdesc=w=>`<small style="opacity:.7">${(WG[w.g]||WG.schwert)[1]} ${(WG[w.g]||WG.schwert)[0]}${typeof CL!=='undefined'&&CL&&CPREF[CL.k]===w.g?' · <span style="color:#fc3">★ Klassen-Waffe: +15% Schaden, +10% Tempo</span>':''}</small><br>${w.d}<br><small>Schaden ×${w.dmg} · Tempo ×${(1/w.atk).toFixed(1)} · Reichweite ×${w.range}</small>${wAffTxt(w)}`;
+function wdesc(w){
+ const hero=CL||CLS.find(c=>c.k===M.cls)||CLS[0],favorite=CPREF[hero.k]===w.g;
+ const effects=weaponEffects(w);
+ const recommended=WEAPON_GUIDE[hero.k].slice(1).includes(w.id);
+ return `<small>${(WG[w.g]||WG.schwert)[1]} ${weaponGroupName(w.g)} · Angriff: ${weaponAttackFor(w,hero).n}${recommended?' · Waffenempfehlung':''}</small>${favorite?'<br><small style="color:#fc3">★ Klassenangriff · +15 % Schaden, +10 % Angriffstempo</small>':''}<br>${w.d}${effects.length?`<br><small>Waffeneffekt · ${effects.join(' · ')}</small>`:''}<br><small>Schaden ×${w.dmg} · Tempo ×${(1/w.atk).toFixed(1)} · Reichweite ×${w.range}</small>${wAffTxt(w)}`;
+}
 
 // ===== MODI =====
 const TIER=Object.freeze([{n:'Normal',d:'Der Standard. Etwas zäher als früher. Bosse normal.',hp:1.2,dmg:1.1,el:0,souls:1},{n:'⚔ Schwer',d:'Gegner 70% zäher, 40% härter, mehr Elite. Bosse halten ~1,9× so lange. 1,6× Seelen.',hp:2,dmg:1.55,el:.08,souls:1.6},
@@ -1390,7 +1425,7 @@ function renderMenu(){$('souls').textContent=`👻 ${fmt(M.souls)} Seelen`;
   const own=!c.cost||M['cls_'+c.k],d=document.createElement('div');d.className='item cls'+(M.cls===c.k&&own?' sel':'');
   d.dataset.hero=c.k;
   const sh=SHOTS[c.k],u=ULTS[c.k],ul=mlv('ult_'+c.k);
-  d.innerHTML=`<b style="color:${c.col}">${c.n}</b><br><small>${c.d}</small><span class="sub">🎯 Angriff – ${sh.n}: ${sh.d}</span><span class="sub">⚡ ${u.n} (Stufe ${ul}/5): ${u.d}</span>${M.clsBest[c.k]?`<span class="sub" style="color:#fc3">Bestes Level: ${M.clsBest[c.k]}</span>`:''}<span class="sub" style="color:#8cf">🎖 Meisterschaft ${MST(c.k)}/10 (+${MST(c.k)*2}% Schaden & HP)${MST(c.k)<10?` · ${fmt((M.mast||{})[c.k]||0)}/${fmt(MSTN(MST(c.k)+1))} Kills`:''}</span>`;
+  d.innerHTML=`<b style="color:${c.col}">${c.n}</b><br><small>${c.d}</small><span class="sub">🎯 Klassenangriff – ${sh.n}: ${sh.d}</span>${weaponClassGuide(c.k)}<span class="sub">⚡ ${u.n} (Stufe ${ul}/5): ${u.d}</span>${M.clsBest[c.k]?`<span class="sub" style="color:#fc3">Bestes Level: ${M.clsBest[c.k]}</span>`:''}<span class="sub" style="color:#8cf">🎖 Meisterschaft ${MST(c.k)}/10 (+${MST(c.k)*2}% Schaden & HP)${MST(c.k)<10?` · ${fmt((M.mast||{})[c.k]||0)}/${fmt(MSTN(MST(c.k)+1))} Kills`:''}</span>`;
   if(own)d.appendChild(mkBtn(M.cls===c.k?'✔ Gewählt':'Wählen',()=>{M.cls=c.k;saveMeta();renderMenu()}));
   else d.appendChild(mkBtn(`Freischalten: ${c.cost} 👻`,()=>buy(c.cost,()=>{M['cls_'+c.k]=true;M.cls=c.k}),M.souls<c.cost));
   cl.appendChild(d)}
@@ -2199,12 +2234,23 @@ function updSet(){const os=SYN;SYN={};for(const y of SYND)if(catLv(y.a)>=3&&catL
  const o=setB;setB={};for(const c in CATN)setB[c]=Object.keys(lv).some(n=>BYN[n]&&BYN[n].c===c&&lv[n]>=BYN[n].max);for(const c in CATN)if(setB[c]&&!o[c]&&state==='play'&&time>1){banner=`★ MEISTERUNG ${CATN[c]}: ${SETD[c]}`;bannerT=3.5}}
 const cc=c=>Object.keys(lv).filter(n=>BYN[n]&&BYN[n].c===c).length;
 const evoPart=n=>EVO.some(e=>!lv[e.n]&&e.parts&&e.parts.some(x=>x[0]===n));
-const swapScope=u=>cc(u.c)>=catCap()?u.c:null;
-const swapCandidate=(n,c)=>!!(lv[n]>0&&BYN[n]?.c&&(!c||BYN[n].c===c)&&hist.includes(n)&&!clsUps.has(n));
-function weakest(c){let best=null,bp=true;for(const n in lv){if(!swapCandidate(n,c))continue;const u=BYN[n],pr=evoPart(n);
- if(!best||(bp&&!pr)||(pr===bp&&(u.r<BYN[best].r||(u.r===BYN[best].r&&lv[n]<lv[best])))){best=n;bp=pr}}return best}
-function canTake(x){return !needSwap(x)||!!weakest(swapScope(x))}
-const swapStartLevel=(u,old)=>u.r<=4?1:Math.min(u.max,Math.max(1,Math.ceil(lv[old]/2)));
+const swappableAbility=u=>!!(u?.c||u?.parts);
+const swapCandidate=n=>!!(lv[n]>0&&swappableAbility(BYN[n])&&hist.includes(n)&&!clsUps.has(n));
+const abilityAvailable=u=>Object.hasOwn(BYN,u.n)&&BYN[u.n]===u&&(lv[u.n]||0)<u.max&&!banned(u)&&!banRun.has(u.n)&&(!u.needAlly||!!ally)&&(!u.req||u.req());
+function abilitySwap(u,old){
+ if(!swappableAbility(u)||!abilityAvailable(u)||lv[u.n]||!swapCandidate(old))return null;
+ const owned=BYN[old];
+ if(u.c&&(slotsUsed()-Number(!!owned.c)>=slotMax()||cc(u.c)-Number(owned.c===u.c)>=catCap()))return null;
+ if(u.r===6&&owned.r!==6&&!uraltOpen())return null;
+ if(u.parts?.some(([n])=>n===old))return null;
+ const evolutions=EVO.filter(e=>lv[e.n]&&e.n!==old&&e.parts.some(([n])=>n===old));
+ const remainingCategory=c=>Math.max(0,...Object.keys(lv).filter(n=>n!==old&&BYN[n]?.c===c).map(n=>lv[n]));
+ const synergies=SYND.filter(y=>SYN[y.k]&&(remainingCategory(y.a)<3||remainingCategory(y.b)<3));
+ return {evolutions,synergies};
+}
+function weakest(u){let best=null,bp=true;for(const n in lv){if(!abilitySwap(u,n))continue;const v=BYN[n],pr=evoPart(n);
+ if(!best||(bp&&!pr)||(pr===bp&&(v.r<BYN[best].r||(v.r===BYN[best].r&&lv[n]<lv[best])))){best=n;bp=pr}}return best}
+function canTake(u){return !needSwap(u)||!!weakest(u)}
 const RN=['Gewöhnlich','Selten','★ LEGENDÄR','✦ MYTHISCH ✦','☀ GÖTTLICH ☀','⚡ EVOLUTION ⚡','✸ URALT ✸','✺ ÄONISCH ✺','✹ URSPRÜNGLICH ✹'],RCL=['','rare','leg','myth','div','evo','ura','aeon','prim'],RCOL=['#fff','#7bf','#fc3','#f8e','#fff7a0','#fa6','#7ff','#ff5fd8','#ffffff'];
 const RT={start:[0,0,.15,1],bronze:[0,0,.02,.35],lvl:[.0005,.003,.03,.2],chest:[.003,.03,.6,1],boss:[.01,.12,1,1],ultra:[.25,1,1,1],divine:[1,1,1,1],relic:[1,1,1,1]};
 const SHR=[{k:'dmg',n:'Doppelter Schaden',t:30},{k:'atk',n:'Doppeltes Angriffstempo',t:30},{k:'god',n:'Unverwundbar',t:12},{k:'xp',n:'Doppelte XP',t:45}];
@@ -2246,7 +2292,8 @@ const GSHOT={
  klauen:{n:'Klauenhieb',rate:.6,snd:'slash',f:(a,R,n)=>fan(a,n+1,.35,b=>mp(b,700,{mm:.7,pierce:99,rad:10,t:R*2.2/700,kind:'crescent',col:W.col}))},
  peitsche:{n:'Peitschenhieb',rate:.9,snd:'slash',f:(a,R,n)=>fan(a,n,.06,b=>mp(b,1100,{mm:.95,pierce:99,rad:8,t:R*3.6/1100,kind:'lance',col:W.col}))}};
 // Waffe bestimmt den Angriff; Lieblingswaffe der Klasse = Klassen-Signaturangriff
-function curShot(){return(W&&W.g&&W.g!==CPREF[CL.k]&&GSHOT[W.g])||SHOTS[CL.k]||SHOTS.krieger}
+function weaponAttackFor(weapon,hero){return (weapon?.g!==CPREF[hero.k]&&GSHOT[weapon?.g])||SHOTS[hero.k]||SHOTS.krieger}
+function curShot(){return weaponAttackFor(W,CL)}
 function attack(a){const sh=curShot(),n=S.slashes+(W.slashes||0),R=S.range*W.range;snd(sh.snd||'shot');
  for(let k=0;k<n;k++){const aa=a+k*TAU/n;sh.f(aa,R,1+S.shotN);
   if(W.sp==='wave')projs.push({x:p.x,y:p.y,vx:Math.cos(aa)*650,vy:Math.sin(aa)*650,t:.9,pierce:99,hit:new Set(),rad:30,dm:2*W.dmg,wave:1})}try{wSpell(a)}catch(_){}}
@@ -2416,10 +2463,13 @@ function rebuild(){const keepW=W,hpR=p.maxHp>0?p.hp/p.maxHp:1,hb=S.hb,h=hist.sli
  S=baseStats();p.maxHp=baseHp();lv={};lvR={};hist=[];CL.f();W=keepW;applyAch(false);applyRB();hist=[];for(const n of h)applyUp(n,1);
  S.hb=hb;S.revive=Math.max(0,S.revive-revUsed);p.hp=Math.max(1,p.maxHp*hpR);shieldC=Math.min(sc,S.shield);updSet()}
 function swapUp(u,old){
- if(!needSwap(u)||!swapCandidate(old,swapScope(u)))return false;
- const level=swapStartLevel(u,old);
- hist=hist.filter(n=>n!==old);rebuild();applyUp(u.n,level);
- banner=`🔄 ${old} → ${u.n} (Stufe ${level})`;bannerT=2.5;
+ const plan=abilitySwap(u,old);
+ if(!plan)return false;
+ const removed=new Set([old,...plan.evolutions.map(e=>e.n)]);
+ hist=hist.filter(n=>!removed.has(UALIAS[n]||n));rebuild();applyUp(u.n,1);
+ if(!S.clone){NAB.clone=null;NAB.cloneT=0}
+ if(!S.mark)NAB.mark=null;
+ banner=`🔄 ${old} → ${u.n} (Stufe 1)`;bannerT=2.5;
  return true;
 }
 
@@ -4315,7 +4365,7 @@ const EG=new Map(),EC=120;
 function egBuild(){EG.clear();for(const e of enemies){if(e.dead)continue;const k=Math.floor(e.x/EC)*100003+Math.floor(e.y/EC);let a=EG.get(k);if(!a)EG.set(k,a=[]);a.push(e)}}
 function egNear(x,y,r,f){const x0=Math.floor((x-r)/EC),x1=Math.floor((x+r)/EC),y0=Math.floor((y-r)/EC),y1=Math.floor((y+r)/EC);for(let i=x0;i<=x1;i++)for(let j=y0;j<=y1;j++){const a=EG.get(i*100003+j);if(a)for(const e of a)if(f(e)===false)return}}
 function explode(x,y,r,dmg){const pt=dTag;try{xSnd(x,y,r)}catch(_){}if(dTag==='Angriff')dTag='Explosionen';if(!vfxBoom(x,y,r)&&fx.length<FXCAP[fxLvl])fx.push({type:'boom',x,y,t:.3,r});egNear(x,y,r+130,o=>{if(!o.dead&&Math.hypot(o.x-x,o.y-y)<r+o.r){hurt(o,dmg);if(HAS('cow')&&!o.boss&&!o.dead){const dd=Math.hypot(o.x-x,o.y-y)||1;o.kbx=(o.x-x)/dd*900;o.kby=(o.y-y)/dd*900;o.kbT=.35;if(runRandom()<.05)txt(o.x,o.y-20,'🔔 MUH!','#fff',16)}}});dTag=pt}
-function chain(t,px,py,j,dmg){if(t&&strikeOk())addStrike(t.x,t.y,.8);const hit=new Set();for(let i=0;i<j&&t;i++){if(fx.length<FXCAP[fxLvl])fx.push({type:'bolt',x1:px,y1:py,x2:t.x,y2:t.y,t:.15});hit.add(t);hurt(t,dmg);px=t.x;py=t.y;
+function chain(t,px,py,j,dmg){if(t&&strikeOk())addStrike(t.x,t.y,.8);const hit=new Set(),look=dTag==='Kettenblitze'?chainAppearance(SYN,lv):null;for(let i=0;i<j&&t;i++){if(fx.length<FXCAP[fxLvl])fx.push({type:'bolt',x1:px,y1:py,x2:t.x,y2:t.y,t:.15,look});hit.add(t);hurt(t,dmg);px=t.x;py=t.y;
  let nx=null,bd=230;for(const e of enemies){if(e.dead||hit.has(e))continue;const d=Math.hypot(e.x-px,e.y-py);if(d<bd){bd=d;nx=e}}t=nx}}
 function kill(e){if(e.killed)return;e.killed=true;e.dead=true;if(M.hfeel!==0)hitStop=Math.max(hitStop,(e.boss&&!e.clone?.14:e.elite?.05:0)*HF());try{nabKill(e)}catch(_){}kills++;try{if(!e.boss)gDrop(e);else if(!e.clone&&!e.link)gBossDrop(e)}catch(_){}
  if(mode!=='sandbox'&&!e.realmBoss){
@@ -5303,7 +5353,7 @@ function restoreRewardOffer(data,sv){
  const alt=typeof data.alt==='string'&&Object.hasOwn(BYN,data.alt)?BYN[data.alt]:null;
  renderOffer(alt);
  const swap=Number.isInteger(data.swap)?cards[data.swap]:null;
- if(swap?.u&&needSwap(swap.u)&&weakest(swapScope(swap.u)))openSwapPick(swap);
+ if(swap?.u&&weakest(swap.u))openSwapPick(swap);
 }
 function rollRarity(kind){const t=RW[kind]||RW.chest,lk=Math.min(LOOT.luckCap,S.luck),w=t.map((v,i)=>v*(i?1+lk*LOOT.luckPer*i:1)),sum=w.reduce((a,b)=>a+b,0);let r=runRandom()*sum;for(let i=0;i<5;i++){r-=w[i];if(r<0)return i}return 0}
 function setChestLayout(chest){
@@ -5315,7 +5365,7 @@ function setChestLayout(chest){
 }
 function closeOffer(){upDecor(1);setChestLayout(false);cur=null;clearRewardOffer();activeGearOffer=null;activeWeaponOffer=null;paused=false;$('up').style.display='none';$('skip').style.display='none'}
 const banned=x=>mode==='hardcore'&&(x.n==='Phönix'||x.n==='Ewiges Leben'||x.n==='Unsterblichkeitsfunke');
-const needSwap=u=>!!(u&&u.c&&!lv[u.n]&&(cc(u.c)>=catCap()||slotsUsed()>=slotMax()));
+const needSwap=u=>!!(u?.c&&!lv[u.n]&&(cc(u.c)>=catCap()||slotsUsed()>=slotMax()||u.r===6&&!uraltOpen()));
 const okUp=x=>(lv[x.n]||0)<x.max&&!banned(x)&&canTake(x)&&(!x.needAlly||ally)&&!banRun.has(x.n);
 const ownUp=(used,kind)=>Object.keys(lv).map(n=>BYN[n]).filter(u=>u&&(u.c||u.stat)&&!used.has(u)&&(u.r<=(RCAP[kind]??4)||runRandom()<.08)&&(lv[u.n]||0)<u.max&&!banned(u)&&!banRun.has(u.n)&&(!u.needAlly||ally));
 function genCard(kind,used,minR){let u=null;if(slotsUsed()>=slotMax()&&!minR&&runRandom()<.55){const o=ownUp(used,kind);if(o.length){u=choice(o);used.add(u);return{u,x2:false,upg:true}}}for(let rr=Math.max(mode==='bossrush'&&kind!=='lvl'&&runRandom()<.5?Math.max(0,rollRarity(kind)-1):rollRarity(kind),minR||0);rr>=0&&!u;rr--){const c=UP[rr].filter(x=>!used.has(x)&&okUp(x)&&(x.n!=='Schwarzes Loch'||lv[x.n]||runRandom()<.3));if(c.length)u=choice(c)}
@@ -5327,11 +5377,9 @@ const uraltOpen=()=>URALT.filter(u=>lv[u.n]).length<3;
 function chestCardAllowed(kind,c){
  if(c.ally)return !!ALLY[c.ally];
  const u=c.u;
- if(BYN[u.n]!==u||(lv[u.n]||0)>=u.max||banned(u)||banRun.has(u.n)||u.needAlly&&!ally)return false;
+ if(!abilityAvailable(u))return false;
  if(u.r<=4)return u.r>=CHEST_MIN[kind]&&canTake(u);
- if(u.r===5)return !lv[u.n]&&u.req();
- if(u.r===6&&!lv[u.n]&&!uraltOpen())return false;
- return !needSwap(u)||!!weakest(swapScope(u));
+ return canTake(u);
 }
 function relicShopPool(){
  const eligible=u=>chestCardAllowed('relic',{u});
@@ -5418,7 +5466,7 @@ function offer(kind,level=null){paused=true;mouse.down=false;mouse.r=false;const
  if(kind==='lvl'){const st=UP[0].filter(u=>u.stat&&okUp(u)&&!used.has(u));if(st.length&&!arr.some(c=>c.u&&c.u.stat)){const u=choice(st);used.add(u);arr[2]={u}}
   const own=Object.keys(lv).map(n=>BYN[n]).filter(u=>u&&u.c&&(lv[u.n]||0)<u.max&&!used.has(u)&&!banned(u)&&!banRun.has(u.n));if(own.length&&!arr.some(c=>c.u&&c.u.c&&lv[c.u.n])){const u=choice(own);used.add(u);arr[1]={u,upg:true}}}
  const ev=EVO.filter(x=>!lv[x.n]&&x.req());if(ev.length&&runRandom()<.5&&!(kind==='relic'&&arr[0]?.u?.r===6))special(0,{u:choice(ev)});
- const ua=URALT.filter(x=>!lv[x.n]&&!banned(x)&&uraltOpen());
+ const ua=URALT.filter(x=>!lv[x.n]&&abilityAvailable(x)&&canTake(x));
  if(kind!=='relic'&&ua.length&&runRandom()<(UC[kind]||0)*(1+Math.min(3,S.uraLuck)))special(1,{u:choice(ua)});
  {const pp=PRIM.filter(x=>!lv[x.n]);if(pp.length&&runRandom()<(PRC[kind]||0)*(1+S.luck*.3)){if(special(1,{u:pp[0]}))setTimeout(()=>snd('bossdie'),100)}}
  {const aa=AEON.filter(x=>!lv[x.n]);if(aa.length&&runRandom()<(AEC[kind]||0)*(1+S.luck*.5)){if(special(2,{u:choice(aa)}))setTimeout(()=>snd('evo'),100)}}
@@ -5432,23 +5480,38 @@ const swapBoxS=(n,compact)=>{const v=BYN[n],ev=EVO.filter(e=>!lv[e.n]&&e.parts&&
  if(compact)return `<div class="swapbox chest-swap"><span class="swap">Fähigkeitstausch nötig</span> · Vorschlag: ${n} (St. ${lv[n]})${ev.length?' · ⚠ Evolution':''}</div>`;
  return `<div class="swapbox">🔄 Vorschlag: <b style="display:inline;font-size:14px;color:${RCOL[v.r]}">${n}</b> <small>Stufe ${lv[n]}</small>${ev.length?` <small style="color:#fa6" title="Wird gebraucht für: ${ev.join(', ')}">⚠</small>`:''}</div>`};
 const synDone=(u,x2)=>u.c&&catLv(u.c)<3&&(lv[u.n]||0)+(x2?2:1)>=3&&SYND.some(y=>!SYN[y.k]&&(y.a===u.c||y.b===u.c)&&catLv(y.a===u.c?y.b:y.a)>=3);
-function openSwapPick(c){const u=c.u,sc=swapScope(u),sug=weakest(sc),cands=Object.keys(lv).filter(n=>swapCandidate(n,sc));
- $('upT').textContent=`🔄 Was soll für „${u.n}“ raus? (${sc?CATN[sc]+' ist voll':'alle '+slotMax()+' Slots belegt'})`;const el=$('cards');el.innerHTML='';
+function openSwapPick(c){const u=c.u,sug=weakest(u);
+ if(!sug)return;
+ const cands=Object.keys(lv).filter(n=>abilitySwap(u,n));
+ $('upT').textContent=`Tausch für „${u.n}“`;const el=$('cards');el.innerHTML='';
  const chest=CHEST_MIN[curKind]!=null,active=()=>cur===actions;
- if(chest){setChestLayout(true);$('upT').textContent=`Tausch für „${u.n}“`}
+ if(chest)setChestLayout(true);
+ if([...clsUps].some(n=>swappableAbility(BYN[n]))){
+  const protectedNote=document.createElement('small');
+  protectedNote.textContent='Angeborene Klassenfähigkeiten bleiben erhalten.';
+  $('upT').appendChild(protectedNote);
+ }
  const pick=n=>{if(!active())return;openSwapConfirm(c,n)};
  const actions=cands.sort((a,b)=>(a===sug?-1:b===sug?1:BYN[a].r-BYN[b].r||lv[a]-lv[b])).slice(0,3).map(n=>()=>pick(n));
  cands.forEach((n,i)=>{const v=BYN[n],d=document.createElement('div');d.className='card '+RCL[v.r];
   const ev=EVO.filter(e=>!lv[e.n]&&e.parts&&e.parts.some(x=>x[0]===n)).map(e=>e.n);
-  d.innerHTML=`<small>${n===sug?'👍 Vorschlag':''}</small>${rewardMeta('Fähigkeit',RN[v.r])}<b>${n}</b>${v.d}<br><br><small>Stufe ${lv[n]} / ${v.max}</small>${ev.length?`<br><small style="color:#fa6">⚠ Wird gebraucht für: ${ev.join(', ')}</small>`:''}<br><span class="swap">→ „${u.n}“ startet auf Stufe ${swapStartLevel(u,n)}</span>`;
+  const plan=abilitySwap(u,n);
+  d.innerHTML=`<small>${n===sug?'👍 Vorschlag':''}</small>${rewardMeta('Fähigkeit',RN[v.r])}<b>${n}</b>${v.d}<br><br><small>Stufe ${lv[n]} / ${v.max}</small>${ev.length?`<br><small style="color:#fa6">⚠ Wird gebraucht für: ${ev.join(', ')}</small>`:''}${plan.evolutions.length||plan.synergies.length?'<br><small>Evolutionen oder Synergien gehen verloren.</small>':''}<br><span class="swap">→ „${u.n}“ startet auf Stufe 1</span>`;
   rewardSelectControl(d,()=>{if(active()){snd('pick');pick(n)}});el.appendChild(d)});
  const rb=$('reroll');rb.disabled=false;rb.style.display='';rb.textContent='⬅ Zurück';rb.onclick=()=>{if(active())renderOffer(rewardAlt)};$('skip').style.display='none';
  cur=rewardActions=actions;rewardSwap=curArr.indexOf(c);curSkip=null;chestActions=chest?actions:null}
 function openSwapConfirm(c,old){
  const u=c.u,el=$('cards'),actions=[];
+ const plan=abilitySwap(u,old);
+ if(!plan)return;
  const summary=document.createElement('div'),confirm=document.createElement('button');
  summary.className='card noR';
- summary.innerHTML=`<b>${old} ersetzen?</b><p>${RN[BYN[old].r]} · Stufe ${lv[old]} → ${u.n} · ${RN[u.r]} · Stufe ${swapStartLevel(u,old)}</p>`;
+ summary.innerHTML=`<b>${old} ersetzen?</b><p>Verlust: ${old} · ${RN[BYN[old].r]} · Stufe ${lv[old]}</p><p>Neu: ${u.n} · ${RN[u.r]} · Stufe 1</p>`;
+ if(plan.evolutions.length||plan.synergies.length){
+  const losses=document.createElement('p');
+  losses.textContent='Entfällt ebenfalls: '+[...plan.evolutions,...plan.synergies].map(entry=>entry.n).join(', ')+'.';
+  summary.appendChild(losses);
+ }
  confirm.type='button';confirm.textContent='Tausch bestätigen';
  confirm.onclick=()=>{if(cur===actions&&swapUp(u,old)){snd('pick');closeOffer()}};
  summary.appendChild(confirm);el.replaceChildren(summary);
@@ -5459,7 +5522,7 @@ function openSwapConfirm(c,old){
 }
 function skipOffer(){p.hp=Math.min(p.maxHp,p.hp+p.maxHp*.25);if(rerolls<5)rerolls++;snd('pick');closeOffer()}
 function rewardProgress(u,l,steps,swap){
- if(swap)return `<div class="reward-progress">${u.r<=4?'Startet auf Stufe 1.':'Startstufe hängt von der ersetzten Fähigkeit ab.'}</div>`;
+ if(swap)return '<div class="reward-progress">Startet auf Stufe 1.</div>';
  const next=Math.min(l+steps,u.max),finite=Number.isFinite(u.max);
  return `<div class="reward-progress">Stufe ${l} → ${next} · Maximum ${finite?u.max:'∞'}${finite?`<progress value="${next}" max="${u.max}" aria-label="Neue Fähigkeitsstufe"></progress>`:''}</div>`;
 }
@@ -5507,21 +5570,27 @@ function renderOffer(restoredAlt){const kind=curKind,arr=curArr,chest=CHEST_MIN[
  const el=$('cards');el.innerHTML='';
  const active=()=>cur===actions;
  const pick=c=>{if(!active())return;snd('pick');if(c.ally){takeAlly(c.ally,c.lvl);closeOffer();return}const u=c.u;
+  if(!abilityAvailable(u))return;
   if(needSwap(u)){if(canTake(u))openSwapPick(c);return}
   applyUp(u.n,c.x2?2:1);if(c.x2){banner=`⭐ ${u.n} +2 Stufen!`;bannerT=2.5}closeOffer()};
  arr.forEach((c,i)=>{const d=document.createElement('div');
   if(c.ally){const A=ALLY[c.ally];d.className='card myth noR';d.innerHTML=`<small>[${i+1}]</small>${rewardMeta('Begleiter')}<b><span class="reward-icon" aria-hidden="true">${A.e}</span>${A.n[0]}</b><div class="reward-description">${c.d}</div><div class="reward-progress">${ally?`Level ${ally.lvl} → ${c.lvl}`:`Neu · Level ${c.lvl}`}</div>`}
-  else{const u=c.u,l=lv[u.n]||0,sw=needSwap(u)?weakest(swapScope(u)):null,h=evoHint(u),steps=c.x2?2:1;d.className='card '+RCL[u.r];
+  else{const u=c.u,l=lv[u.n]||0,sw=needSwap(u)?weakest(u):null,h=evoHint(u),steps=c.x2?2:1;d.className='card '+RCL[u.r];
    d.innerHTML=`<div class="ctag ${l?'cupg':'cnew'}">${l?'⬆ UPGRADE':'✨ NEU'}</div><small>[${i+1}]</small>${rewardMeta(u.stat?'Wertebonus':'Fähigkeit',RN[u.r])}<b><span class="reward-icon" aria-hidden="true">${kmIcon(u)}</span>${u.n}</b>
-    <div class="reward-description">${u.d}</div>${rewardProgress(u,l,steps,sw)}${u.c&&!l&&!sw?`<div class="reward-route">🎒 Neuer Slot · ${slotsUsed()+1}/${slotMax()>=99?'∞':slotMax()}</div>`:''}
+    ${abilityIdentityMarkup(u)}<div class="reward-description">${u.d}</div>${rewardProgress(u,l,steps,sw)}${u.c&&!l&&!sw?`<div class="reward-route">🎒 Neuer Slot · ${slotsUsed()+1}/${slotMax()>=99?'∞':slotMax()}</div>`:''}
     ${u.c?SYND.filter(y=>!SYN[y.k]&&(y.a===u.c||y.b===u.c)&&catLv(y.a===u.c?y.b:y.a)>=3).map(y=>`<div class="reward-route" style="color:#9cf">🔗 Weg zur Synergie ${y.n}: ${y.d}</div>`).join(''):''}${h?`<div class="reward-route" style="color:#fa6">${h}</div>`:''}${sw?swapBoxS(sw,chest):''}`;d.style.position='relative';
-   if(synDone(u,c.x2)){d.style.borderColor='#fc3';d.style.boxShadow='0 0 14px #fc38';d.insertAdjacentHTML('afterbegin','<div style="color:#fc3;font-weight:bold;font-size:13px">🔗 SCHALTET SYNERGIE FREI!</div>')}
+   if(synDone(u,c.x2))d.insertAdjacentHTML('afterbegin','<div style="color:#f3d37e;font-weight:bold;font-size:13px">🔗 Schaltet Synergie frei</div>');
    if(bans>0&&u.r<5&&u.max!==Infinity&&!FB.includes(u)){if(chest)d.classList.add('chest-ban');const bb=document.createElement('button');bb.className='sb';bb.style.cssText='position:absolute;top:-12px;right:-10px;padding:2px 7px;font-size:13px;border-color:#a44;background:#1d1d26';bb.textContent=`🚫${bans}`;bb.title=`Bannen – kommt in diesem Run nie wieder (${bans} übrig)`;
     bb.onclick=ev=>{ev.stopPropagation();if(!active()||bans<=0)return;bans--;banRun.add(u.n);
       if(chest){const remain=arr.filter(x=>x!==c),replacement=nextChestCard(kind,remain);
        if(replacement)remain.splice(i,0,replacement);curArr=finishChest(kind,remain)}
       else{const us=new Set(arr.filter(x=>x!==c&&x.u).map(x=>x.u));us.add(u);arr[i]=genCard(kind,us,0);if(allSwap(arr))arr[i]=upgradeCard(us)}
-      snd('fail');renderOffer()};d.appendChild(bb)}}
+      snd('fail');renderOffer()};d.appendChild(bb)}
+   if(!l&&!needSwap(u)&&swappableAbility(u)&&weakest(u)){
+    const replace=document.createElement('button');replace.type='button';replace.className='sb';
+    replace.textContent='Stattdessen tauschen';
+    replace.onclick=e=>{e.stopPropagation();if(active())openSwapPick(c)};d.appendChild(replace);
+   }}
   rewardSelectControl(d,()=>pick(c));el.appendChild(d)});
  upDecor();
  const alt=rewardAlt=chest?(restoredAlt===undefined?chestFallback(kind,arr):restoredAlt):null;
@@ -7203,9 +7272,28 @@ function drawStrikes(cx,cy){if(!strikes.length)return;strikes=strikes.filter(k=>
  for(const k of strikes){const fr=Math.min(13,Math.floor((time-k.t0)/.033)),hh=300*k.s,w=hh*100/247,x=k.x-cx,y=k.y-cy;
   if(fr<6){ctx.globalAlpha=.35*(1-fr/6);ctx.fillStyle='#9cf';ctx.beginPath();ctx.ellipse(x,y,w*.7,w*.22,0,0,TAU);ctx.fill()}
   ctx.globalAlpha=1;blD('s'+fr,x-w/2,y-hh*.97,w,hh)}ctx.restore()}
-function blArc(f,cx,cy,fd){if(!BLOK||!pixOn())return false;const dx=f.x2-f.x1,dy=f.y2-f.y1,d=Math.hypot(dx,dy);if(d<4)return true;if(f.k==null)f.k=Math.floor(viewRandom()*7);
+function chainAppearance(synergy,levels){
+ if(synergy.plasma)return synergy.supra?'plasma-supra':'plasma';
+ if(synergy.supra)return 'supra';
+ return levels.Donnergott?'thunder':null;
+}
+const CHAIN_APPEARANCE={plasma:['#3988ff','#e3f6ff'],supra:['#3abfdb','#dbfdff'],thunder:['#9e7ef7','#f4e9ff']};
+function drawChainIdentity(f,cx,cy,fd){
+ const colors=CHAIN_APPEARANCE[f.look==='plasma-supra'?'plasma':f.look];if(!colors)return false;
+ const dx=f.x2-f.x1,dy=f.y2-f.y1,d=Math.hypot(dx,dy);if(d<4)return true;
+ const bend=Math.min(14,d*.07),steps=fxLvl===2?3:6;
+ ctx.save();ctx.translate(f.x1-cx,f.y1-cy);ctx.rotate(Math.atan2(dy,dx));
+ ctx.globalAlpha=Math.max(.56,fd);ctx.beginPath();ctx.moveTo(0,0);
+ for(let i=1;i<steps;i++)ctx.lineTo(d*i/steps,bend*(i%2?1:-1)*Math.sin(i*Math.PI/steps));
+ ctx.lineTo(d,0);
+ ctx.strokeStyle=colors[0];ctx.lineWidth=fxLvl===2?4:7;ctx.stroke();
+ ctx.strokeStyle=colors[1];ctx.lineWidth=fxLvl===2?1.5:2.5;ctx.stroke();
+ if(f.look==='supra'||f.look==='plasma-supra'){ctx.strokeStyle=CHAIN_APPEARANCE.supra[1];ctx.beginPath();ctx.arc(d,0,Math.min(11,d/4),0,TAU);ctx.stroke()}
+ ctx.restore();return true;
+}
+function blArc(f,cx,cy,fd){if(!BLOK||!pixOn()||f.look&&fxLvl===2)return f.look?drawChainIdentity(f,cx,cy,fd):false;const dx=f.x2-f.x1,dy=f.y2-f.y1,d=Math.hypot(dx,dy);if(d<4)return true;if(f.k==null)f.k=Math.floor(viewRandom()*7);
  const hh=Math.min(90,Math.max(26,d*.35));ctx.save();ctx.globalCompositeOperation='lighter';ctx.globalAlpha=Math.min(1,Math.max(.35,fd));ctx.translate(f.x1-cx,f.y1-cy);ctx.rotate(Math.atan2(dy,dx));
- ctx.strokeStyle='#6af';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(d,0);ctx.stroke();ctx.imageSmoothingEnabled=true;blD('a'+f.k,0,-hh/2,d,hh);ctx.restore();return true}
+ ctx.strokeStyle='#6af';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(d,0);ctx.stroke();ctx.imageSmoothingEnabled=true;blD('a'+f.k,0,-hh/2,d,hh);ctx.restore();if(f.look)drawChainIdentity(f,cx,cy,fd);return true}
 const MEYE=[94,96,30,38];function spKind(e){return e.mini!=null?'w':(e.ultra&&!e.end&&!e.realmBoss&&!e.origin&&!e.wboss&&!e.rival)?'m':null}
 function spDraw(e,k,x,y,a,r){const t=time+(e.seed||0);
  if(k==='m'){const p2=e.max&&e.hp<e.max*.5;if(!e._rr){e._rr=1;sndG(e,'r')}if(p2&&!e._p2){e._p2=1;SGL.r_mono=0;sndG(e,'r');shake=Math.max(shake,.5);banner='👁 DER MONOLITH ERWACHT!';vfx('enrage',e.x,e.y-r*2.2,3.5);vfx('roar',e.x,e.y,Math.max(3,r/20));bannerT=2.5}
@@ -7524,7 +7612,8 @@ function draw(){ctx.setTransform(ZOOMZ*DPR,0,0,ZOOMZ*DPR,0,0);if(state==='menu')
  for(const h of holes){const x=h.x-cx,y=h.y-cy;circle(x,y,420,'#6010a018');circle(x,y,70,'#000');
   ctx.strokeStyle='#a4f';ctx.lineWidth=5;ctx.beginPath();ctx.arc(x,y,85+Math.sin(time*10)*8,time*6,time*6+4.5);ctx.stroke()}
  for(const f of fx)if(f.type=='ghost')circle(f.x-cx,f.y-cy,p.r,`rgba(120,180,255,${f.t*2})`);
- if(S.frost){ctx.strokeStyle=S.frostDmg?'#8dfa':'#8df5';ctx.lineWidth=S.frostDmg?4:2;ctx.beginPath();ctx.arc(ppx,ppy,S.frost,0,TAU);ctx.stroke()}
+ if(S.frost){ctx.save();ctx.strokeStyle=S.frostDmg?'#98dcf6c0':'#8df5';ctx.lineWidth=S.frostDmg?4:2;ctx.beginPath();ctx.arc(ppx,ppy,S.frost,0,TAU);ctx.stroke();
+  if(S.frostDmg||SYN.thermo){ctx.setLineDash(SYN.thermo?[12,12]:[5,12]);ctx.strokeStyle=SYN.thermo?'#faa58db8':'#e5faffc0';ctx.lineWidth=2;ctx.beginPath();ctx.arc(ppx,ppy,S.frost+5,0,TAU);ctx.stroke()}ctx.restore()}
  const EL=D25?enemies.filter(e=>vis(e.x,e.y,e.r*2+30)).sort((a,b)=>a.y-b.y):enemies;
  if(D25){for(const e of EL)if(!e.under)shadowE(e.x-cx,e.y-cy,e.r,e.boss?.38:.28);if(ally)shadowE(ally.x-cx,ally.y-cy,12,.28);shadowE(ppx,ppy,p.r,.35)}
  for(const e of EL)if(vis(e.x,e.y,e.r*2+30)){const x=e.x-cx,y=e.y-cy,lift=D25&&!e.under?Math.min(8,e.r*.25)+Math.abs(Math.sin(time*9+(e.seed||0)*3))*Math.min(4,e.r*.15):0;drawEnemy(e,x,y-lift);vfxStatus(e,x,y-lift);
@@ -7546,8 +7635,9 @@ function draw(){ctx.setTransform(ZOOMZ*DPR,0,0,ZOOMZ*DPR,0,0);if(state==='menu')
  if(!(p.inv>0&&Math.floor(time*20)%2)){const ly=D25?4:0;drawPlayer(ppx,ppy-ly);if(D25&&!figOn()){const g=ctx.createRadialGradient(ppx-p.r*.35,ppy-ly-p.r*.4,1,ppx,ppy-ly,p.r);g.addColorStop(0,'rgba(255,255,255,.45)');g.addColorStop(.55,'rgba(255,255,255,0)');g.addColorStop(1,'rgba(0,0,0,.28)');circle(ppx,ppy-ly,p.r,g)}}
  if(M.crown&&!M.noCrown){const y=ppy-p.r-6;ctx.fillStyle='#5f5';ctx.beginPath();ctx.moveTo(ppx-11,y);ctx.lineTo(ppx-11,y-10);ctx.lineTo(ppx-5,y-5);ctx.lineTo(ppx,y-12);ctx.lineTo(ppx+5,y-5);ctx.lineTo(ppx+11,y-10);ctx.lineTo(ppx+11,y);ctx.closePath();ctx.fill();ctx.strokeStyle='#1a1';ctx.lineWidth=1.5;ctx.stroke()}
  if(slowT>0){ctx.fillStyle=`rgba(255,255,255,${Math.min(.12,slowT*.1)})`;ctx.fillRect(0,0,WW,H)}
+ if(S.orbs&&(lv.Klingenwirbel||SYN.tanz)){ctx.save();ctx.globalAlpha=.46;ctx.strokeStyle=SYN.tanz?'#ebbdff':'#d7b6ff';ctx.lineWidth=2;ctx.setLineDash([12,16]);ctx.beginPath();ctx.arc(ppx,ppy,S.orbR,0,TAU);ctx.stroke();ctx.restore()}
  for(let i=0;i<S.orbs;i++){const a=orbA+i*TAU/S.orbs;circle(ppx+Math.cos(a)*S.orbR,ppy+Math.sin(a)*S.orbR,9,S.orbMul>1.5?'#fe8':'#cde');ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke()}
- for(const b of projs){if(b.vk&&vxOn()){vxLoop(b.vk,b.x-cx,b.y-cy,1,0,Math.atan2(b.vy,b.vx));continue}if(b.fb&&vxOn()){vxLoop('fbf',b.x-cx,b.y-cy,.9,0,Math.atan2(b.vy,b.vx));continue}if(D25G&&!b.wave)glow(b.x-cx,b.y-cy,(b.rad||8)*1.6,b.col||'#f80');if(b.wave){circle(b.x-cx,b.y-cy,b.rad,'#ffffff40');ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.beginPath();ctx.arc(b.x-cx,b.y-cy,b.rad,0,TAU);ctx.stroke()}
+ for(const b of projs){if(b.vk&&vxOn()){vxLoop(b.vk,b.x-cx,b.y-cy,1,0,Math.atan2(b.vy,b.vx));continue}if(b.fb&&vxOn()){if(S.fireBoom)circle(b.x-cx,b.y-cy,fxLvl===2?4:9,'#ff553766');vxLoop('fbf',b.x-cx,b.y-cy,S.fireBoom?1.18:.9,0,Math.atan2(b.vy,b.vx));continue}if(D25G&&!b.wave)glow(b.x-cx,b.y-cy,(b.rad||8)*1.6,b.col||'#f80');if(b.wave){circle(b.x-cx,b.y-cy,b.rad,'#ffffff40');ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.beginPath();ctx.arc(b.x-cx,b.y-cy,b.rad,0,TAU);ctx.stroke()}
   else if(b.kind){const x=b.x-cx,y=b.y-cy,a=Math.atan2(b.vy,b.vx);ctx.save();ctx.translate(x,y);
    if(b.kind==='arrow'||b.kind==='lance'||b.kind==='dagger'){ctx.rotate(a);const L=b.kind==='lance'?30:b.kind==='arrow'?22:14;ctx.strokeStyle=b.col;ctx.lineWidth=b.kind==='lance'?5:3;ctx.beginPath();ctx.moveTo(-L,0);ctx.lineTo(L*.6,0);ctx.stroke();ctx.fillStyle=b.kind==='lance'?'#fcc':'#fff';ctx.beginPath();ctx.moveTo(L*.6+8,0);ctx.lineTo(L*.6-2,-5);ctx.lineTo(L*.6-2,5);ctx.fill()}
    else if(b.kind==='crescent'){ctx.rotate(a);ctx.strokeStyle=b.col;ctx.lineWidth=6;ctx.globalAlpha=.85;ctx.beginPath();ctx.arc(-b.rad*.6,0,b.rad,-1.15,1.15);ctx.stroke();ctx.lineWidth=2;ctx.strokeStyle='#fff';ctx.beginPath();ctx.arc(-b.rad*.6,0,b.rad,-.9,.9);ctx.stroke();ctx.globalAlpha=1}
@@ -10779,8 +10869,20 @@ function mapQToggle(){mapQOpen=!mapQOpen;mapQRender()}
 function mapHoleRect(){const h=document.getElementById('mapHole');if(!h||typeof cv==='undefined')return null;const r=h.getBoundingClientRect(),c=cv.getBoundingClientRect();if(r.width<60||r.height<60||!c.width)return null;const sx=WW/c.width,sy=H/c.height;return{x:(r.left-c.left)*sx,y:(r.top-c.top)*sy,w:r.width*sx,h:r.height*sy}}
 // ----- Daten für Anzeige (nur vorhandene Quellen) -----
 const KM_STATMAP={'Scharfe Klinge':'dmg','Zähigkeit':'hp','Leichtfuß':'spd','Schnelle Hände':'atk','Scharfes Auge':'crit','Wucht':'critD','Erholung':'regen','Gelehrsamkeit':'xp','Abhärtung':'armor'};
-function kmIcon(u){return u.c&&CATN[u.c]?CATN[u.c].split(' ')[0]:(u.stat?'📈':'✦')}
-function kmCatName(u){return u.c&&CATN[u.c]?CATN[u.c]:(u.stat?'📈 Werte-Bonus':'✦ Sonderfähigkeit')}
+const ABILITY_COLORS={k:'#e0d4c3',f:'#ff995a',s:'#79b5ff',i:'#98dcf6',o:'#d7b6ff',b:'#8fddb1',g:'#f3d37e',bl:'#fc8798',gi:'#a6dc76',sh:'#c5a6ff',er:'#d8ab7d',be:'#a9e3ce'};
+const EVOLUTION_VISUAL_TYPE={'Höllenfeuer':'f',Klingenwirbel:'o',Donnergott:'s','Blutfürst':'bl',Frostgigant:'i',Seuchenfürst:'gi','Blutfürst der Nacht':'bl','Pestfürst':'gi',Titanenbeben:'er','Totenkönig':'be','Schattenfürst':'sh'};
+const SYNERGY_COLORS={plasma:'#74b9ff',thermo:'#faa58d',tanz:'#ebbdff',blut:'#ff94aa',segen:'#ace8a2',supra:'#a7efff',wind:'#b9b9ff'};
+function abilityVisualType(u){return u.c||EVOLUTION_VISUAL_TYPE[u.n]||''}
+function kmIcon(u){return CATN[abilityVisualType(u)]?.split(' ')[0]||(u.stat?'📈':'✦')}
+function kmCatName(u){return CATN[abilityVisualType(u)]||(u.stat?'📈 Werte-Bonus':'✦ Sonderfähigkeit')}
+function abilityIdentityMarkup(u){
+ const color=ABILITY_COLORS[abilityVisualType(u)]||'#d8deee';
+ return `<span class="ability-identity" style="--ability-color:${color}">${kmCatName(u)}${u.parts?' · Entwickelt':''}</span>`;
+}
+function activeAbilityMarkers(){
+ return [...EVO.filter(u=>lv[u.n]).map(u=>({txt:u.n,ic:kmIcon(u),t:0,color:ABILITY_COLORS[abilityVisualType(u)],desc:u.d.split('<')[0]})),
+   ...SYND.filter(s=>SYN[s.k]).map(s=>({txt:s.n,ic:'',t:0,color:SYNERGY_COLORS[s.k],desc:s.d}))];
+}
 function kmNext(u,l){const mx=u.max;if(l>=mx)return '✔ Maximalstufe erreicht';
  const m=/Stufe\s*2:\s*([^·]+)/.exec(u.d||'');if(mx===2&&l===1&&m)return `Stufe 2: ${m[1].trim()}`;
  if(u.stat||/je Stufe|pro Stufe/i.test(u.d||''))return `Stufe ${l+1}/${mx===Infinity?'∞':mx}: ${u.d}`;
@@ -11067,7 +11169,7 @@ function updateCombatHud(){
  hudGoals.hidden=!sample&&(M.zgOff||(!goal&&!sideGoals.length));
  if(sample||hudMobile())hudGoals.open=true;
  if(!hudGoals.hidden)renderHudGoals(goal,sideGoals);
- const effects=sample?[...HUD_PREVIEW_EFFECTS]:kmEffects().filter(c=>c.t>0&&!['Horde','Goldrausch'].includes(c.txt));
+ const effects=sample?[...HUD_PREVIEW_EFFECTS]:[...kmEffects().filter(c=>c.t>0&&!['Horde','Goldrausch'].includes(c.txt)),...activeAbilityMarkers()];
  combatHud.querySelector('.hud-effect-panel').hidden=!effects.length;
  effects.sort((a,b)=>Number(b.txt==='Kein Dash')-Number(a.txt==='Kein Dash')||Number(b.neg)-Number(a.neg));
  const key=effects.map(kmChipTxt).join('|');
@@ -11075,19 +11177,20 @@ function updateCombatHud(){
   hudEffects.dataset.key=key;
   for(let i=0;i<Math.min(6,effects.length);i++){
    const c=effects[i],b=hudEffects.children[i]||hudEffects.appendChild(document.createElement('button'));
-   const label=kmChipTxt(c),description=HUD_EFFECT_HELP[c.txt];
+   const label=kmChipTxt(c),description=c.desc||HUD_EFFECT_HELP[c.txt];
    const name=Object.assign(document.createElement('span'),{textContent:[c.ic,c.txt].filter(Boolean).join(' ')});
    const duration=Object.assign(document.createElement('time'),{textContent:Math.ceil(c.t)+' s'});
-   b.type='button';b.replaceChildren(name,duration);b.title=description?label+' · '+description:label;b.classList.toggle('neg',c.neg);
+   b.type='button';b.replaceChildren(name,...(c.t>0?[duration]:[]));b.title=description?label+' · '+description:label;b.classList.toggle('neg',!!c.neg);
+   b.style.borderInlineStartColor=c.color||'';
    b.onclick=()=>{hudEffectInfo.textContent=b.title;hudEffectInfo.hidden=!hudEffectInfo.hidden&&hudEffectInfo.dataset.effect===c.txt;hudEffectInfo.dataset.effect=c.txt};
   }
   while(hudEffects.children.length>Math.min(6,effects.length))hudEffects.lastElementChild.remove();
   hudMore.hidden=effects.length<=6;hudMore.firstElementChild.textContent='+'+Math.max(0,effects.length-6);
-  hudMore.lastElementChild.textContent=effects.slice(6).map(c=>kmChipTxt(c)+(HUD_EFFECT_HELP[c.txt]?' · '+HUD_EFFECT_HELP[c.txt]:'')).join('\n');
+  hudMore.lastElementChild.textContent=effects.slice(6).map(c=>kmChipTxt(c)+(c.desc||HUD_EFFECT_HELP[c.txt]?' · '+(c.desc||HUD_EFFECT_HELP[c.txt]):'')).join('\n');
  }
  if(!hudEffectInfo.hidden){
   const c=effects.find(c=>c.txt===hudEffectInfo.dataset.effect);
-  if(c)hudEffectInfo.textContent=kmChipTxt(c)+(HUD_EFFECT_HELP[c.txt]?' · '+HUD_EFFECT_HELP[c.txt]:'');else hudEffectInfo.hidden=true;
+  if(c){const description=c.desc||HUD_EFFECT_HELP[c.txt];hudEffectInfo.textContent=kmChipTxt(c)+(description?' · '+description:'')}else hudEffectInfo.hidden=true;
  }
  for(const a of hudActions(sample)){
   const b=combatHud.querySelector('[data-action="'+a.id+'"]');
@@ -11269,7 +11372,7 @@ function kmAbilCard(n,cp){const u=BYN[n],l=lv[n]||0,mx=u.max,r=lvR[n]!=null?lvR[
  const links=u.c?SYND.filter(y=>(y.a===u.c||y.b===u.c)&&catLv(y.a)>0&&catLv(y.b)>0):[];
  return `<details class="kmC km-ability" style="--rc:${col}" name="run-fahigkeiten" data-ability="${Object.keys(BYN).indexOf(n)}">
  <summary><span class="kmI">${kmIcon(u)}</span><b>${n}</b><span>${l}/${mx===Infinity?'∞':mx}${l>=mx?' · Maximal':''}</span>${mx===Infinity?'':kmBar(l/mx,col)}</summary>
- <div class="kmM">${kmCatName(u)}${setB[u.c]&&l>=mx?' · Meisterung':''}</div>
+ <div class="kmM">${abilityIdentityMarkup(u)}${setB[u.c]&&l>=mx?' · Meisterung':''}</div>
  <div>${u.d||''}</div>
  ${sn?`<div class="kmA">Charakterwert: ${sn[1]} ${sn[2](snap[mk])}</div>`:''}
  <div class="km-preview"></div>
@@ -11906,9 +12009,28 @@ function worldTrialPressure(count=80){
  const zone=zoneAt(p.x,p.y);
  for(let i=0;i<count;i++){
   const angle=i*TAU/count,distance=340+(i%5)*55;
-  const point=standardOpenPoint(p.x+Math.cos(angle)*distance,p.y+Math.sin(angle)*distance,20);
+  const dx=Math.cos(angle)*distance,dy=Math.sin(angle)*distance;
+  const point=standardWorld?standardOpenPoint(p.x+dx,p.y+dy,20):reachableWorldPoint(p.x,p.y,dx,dy,170);
   spawnAt(i%9===0?'archer':'slime',point.x,point.y,0,zone);
  }
+}
+function worldTrialAbilitySwap(evolved){
+ if(evolved){
+  applyUp('Feuerball',3);applyUp('Präzision',3);applyUp('Kettenblitz',4);applyUp('Donnergott',1);
+ }else applyUp('Ewiger Sturm',2);
+ rebuild();
+ restoreRewardOffer({type:'cards',kind:'lvl',cards:[{name:evolved?'Frostaura':'Kreisende Klinge'}]});
+}
+function worldTrialPlasma(){
+ applyUp('Feuerball',5);applyUp('Explosive Tode',3);applyUp('Höllenfeuer',1);
+ applyUp('Kettenblitz',4);applyUp('Präzision',3);applyUp('Donnergott',1);rebuild();
+ worldTrialPressure(18);
+}
+function worldTrialWeapons(){
+ setEq('weapon',wMk(wById('w_langbogen'),{}));
+ GR.wres[0]=wMk(wById('w_langspeer'),{});
+ GR.wres[1]=wMk(wById('w_windfluesterer'),{});
+ rebuild();worldTrialPressure(12);
 }
 const WORLD_TRIAL_CASES=Object.freeze([
  {id:'87-start-standard',title:'Standard · Erste Minuten',profile:'standard',start:true,seed:123456,
@@ -11964,7 +12086,22 @@ const WORLD_TRIAL_CASES=Object.freeze([
   expected:'Stockwerk, Welle und die für die Routenentscheidung nötigen Informationen bleiben sichtbar.'},
  {id:'87-last',title:'Standard · Kampf unter Gegnerlast',profile:'standard',seed:123456,setup:()=>worldTrialPressure(),
   guide:'Die Gruppe einige Sekunden in Bewegung halten. Kamera und Bildlauf auch beim schnellen Richtungswechsel beobachten.',
-  expected:'Kampf und Eingabe bleiben unter Gegnerlast flüssig.'}
+  expected:'Kampf und Eingabe bleiben unter Gegnerlast flüssig.'},
+ {id:'87-tausch-seltenheit',title:'Standard · Göttlich gegen gewöhnlich tauschen',profile:'standard',seed:123456,setup:()=>worldTrialAbilitySwap(false),
+  guide:'Bei „Kreisende Klinge“ den Tausch wählen. „Ewiger Sturm“ auswählen, die Vorschau lesen, einmal zurückgehen und den Tausch bestätigen.',
+  expected:'Der Tausch ist auch bei freien Plätzen möglich. Ewiger Sturm entfällt. Kreisende Klinge beginnt auf Stufe 1.'},
+ {id:'87-tausch-entwicklung',title:'Classic · Entwicklung und Synergie beim Tausch',profile:'classic',seed:123456,setup:()=>worldTrialAbilitySwap(true),
+  guide:'Bei „Frostaura“ den Tausch wählen und Kettenblitz als abzugebende Fähigkeit auswählen. Verluste lesen, dann bestätigen und das Fähigkeiteninventar öffnen.',
+  expected:'Die Vorschau nennt den Verlust von Kettenblitz, Donnergott und Plasma. Die Anzeige übernimmt nach Bestätigung nur die verbleibenden Fähigkeiten und Kombinationen.'},
+ {id:'87-plasma',title:'Standard · Plasma und entwickelte Fähigkeiten im Kampf',profile:'standard',seed:123456,setup:worldTrialPlasma,
+  guide:'Die automatische Blitzkette und explodierende Feuerbälle beobachten. Farben mit dem Fähigkeiteninventar vergleichen und die Szene mit reduzierten Effekten wiederholen.',
+  expected:'Plasma ist blau-weiß und von Feuer klar unterscheidbar. Die Entwicklung ist im Kampf und im Fähigkeiteninventar erkennbar.'},
+ {id:'87-waffen-standard',title:'Standard · Bogen, Speer und individuelle Waffeneffekte',profile:'standard',classId:'waldlaeufer',seed:123456,setup:worldTrialWeapons,
+  guide:'Langbogen, Langspeer und Windflüsterer über die Waffenreserve wechseln. Details lesen und mit jeder Waffe angreifen.',
+  expected:'Die Details unterscheiden Bogenempfehlung, den Klassenangriff mit dem Speer und den zusätzlichen Pfeilfächer des Windflüsterers.'},
+ {id:'87-waffen-classic',title:'Classic · Waffenwechsel und Hybrid-Build',profile:'classic',classId:'magier',seed:123456,setup:worldTrialWeapons,
+  guide:'Als Magier mit Bogen angreifen. Die Reserve öffnen, vom Langbogen zum Windflüsterer wechseln und den Pfeilfächer prüfen.',
+  expected:'Bogen und Speer sind für den Magier nutzbar. Die Waffe bestimmt den Basisangriff und ihre eigenen Effekte.'}
 ]);
 function prepareWorldTrial(id,seed){
  if(!worldTrialAllowed())throw Error('Diese Spielsituationen laufen nur im lokalen Studio oder in der isolierten Testfassung.');
@@ -11972,7 +12109,7 @@ function prepareWorldTrial(id,seed){
  const trial=WORLD_TRIAL_CASES.find(entry=>entry.id===id);
  if(!trial)throw Error('Unbekannte Spielsituation.');
  const testMode=trial.mode||'normal';
- if(!sbxTrialNew('krieger',{mode:testMode,profile:trial.profile,difficulty:trial.difficulty||0,worldSeed:seed})||
+ if(!sbxTrialNew(trial.classId||'krieger',{mode:testMode,profile:trial.profile,difficulty:trial.difficulty||0,worldSeed:seed})||
     state!=='play'||(EXP?'expedition':mode)!==testMode||!sbxTrialProfile)throw Error('Die isolierte Spielsituation konnte nicht gestartet werden.');
  if(!trial.start)queue=[];
  trial.setup?.();
