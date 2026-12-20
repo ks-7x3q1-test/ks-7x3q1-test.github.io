@@ -22,6 +22,10 @@
   const mobileAction = id => id.startsWith('action')&&id!=='actions';
   const available = (id,p) => known(id)&&(!mobileAction(id)||p==='mobile');
   const minimum = (id,p) => p==='mobile'&&id==='belt' ? .45 : .65;
+  const edgeComponents = new Set(['player','effects','clock','map','mainQuest','sideQuests','relics',
+    'ritual','dungeon','boss','events','notifications','controls']);
+  const canExpand = (id,p) => p==='mobile'&&edgeComponents.has(id);
+  const customized = entry => entry.edge===true||Object.keys(defaults).some(k=>entry[k]!==defaults[k]);
   const profile = () => draft?.profile||(touch.matches?'mobile':'desktop');
   const empty = () => ({v:1,desktop:{},mobile:{}});
 
@@ -31,7 +35,8 @@
       x:validNumber(raw.x,0,1,null), y:validNumber(raw.y,0,1,null),
       scale:validNumber(raw.scale,minimum(id,p),1.8,1), opacity:validNumber(raw.opacity,0,1,1),
       hidden:raw.hidden===true, collapsed:components[id][1]===true&&raw.collapsed===true,
-      color:id==='cursor'&&typeof raw.color==='string'&&/^#[a-f0-9]{6}$/i.test(raw.color)?raw.color.toLowerCase():'#ffffff'
+      color:id==='cursor'&&typeof raw.color==='string'&&/^#[a-f0-9]{6}$/i.test(raw.color)?raw.color.toLowerCase():'#ffffff',
+      ...(canExpand(id,p)&&raw.edge===true?{edge:true}:{})
     };
   }
   function normalize(raw) {
@@ -43,7 +48,7 @@
     for (const p of profiles) for (const id of Object.keys(components)) {
       if (available(id,p)&&data[p]&&Object.hasOwn(data[p],id)) {
         const entry=component(data[p][id],id,p);
-        if (Object.keys(defaults).some(k=>entry[k]!==defaults[k])) result[p][id]=entry;
+        if (customized(entry)) result[p][id]=entry;
       }
     }
     return result;
@@ -52,23 +57,23 @@
     try {return localStorage.getItem(key)} catch (_) {return null}
   }
   let saved=normalize(read()), draft=null, hooks={}, editor=null, targets=null, recovery=null;
-  let frame=0, area=null, gesture=null, resizeObserver;
+  let frame=0, area=null, expandedArea=null, gesture=null, resizeObserver;
   const nodes=new Set(), measured=new Map(), canvas=new Map(), buttons=new Map();
   const value = id => available(id,profile())?(draft?.layout||saved)[profile()][id]||defaults:defaults;
   const shown = id => !!draft||!value(id).hidden;
   const opacity = id => draft?Math.max(.22,value(id).hidden ? .22 : value(id).opacity):value(id).opacity;
 
-  function bounds() {
+  function bounds(expanded=false) {
     const style=getComputedStyle(targets);
     const padding=side=>parseFloat(style['padding'+side])||0;
     const view=window.visualViewport;
     const x=view?.offsetLeft||0,y=view?.offsetTop||0;
-    const r=Math.min(innerWidth-padding('Right'),x+(view?.width||innerWidth));
+    const r=Math.min(innerWidth-(expanded?0:padding('Right')),x+(view?.width||innerWidth));
     const b=Math.min(innerHeight-padding('Bottom'),y+(view?.height||innerHeight));
-    const l=Math.max(padding('Left'),x),t=Math.max(padding('Top'),y);
-    editor.style.inset=[t,innerWidth-r,innerHeight-b,l].map(n=>n+'px').join(' ');
+    const l=Math.max(expanded?0:padding('Left'),x),t=Math.max(padding('Top'),y);
     return {x:l,y:t,w:Math.max(1,r-l),h:Math.max(1,b-t)};
   }
+  const placementArea = id => value(id).edge===true ? expandedArea : area;
   function minimumHitScale(node,id,box) {
     if(profile()!=='mobile')return 0;
     if(id==='map'||mobileAction(id))return Math.min(1,44/Math.min(box.width,box.height));
@@ -78,7 +83,7 @@
     return sizes.length?Math.min(1,44/Math.min(...sizes)):0;
   }
   function placement(id,base) {
-    const active=value(id), limit=area;
+    const active=value(id), limit=placementArea(id);
     if(!limit||!base.w||!base.h) return {...base,scale:1};
     const scale=Math.min(Math.max(active.scale,base.minScale||0),limit.w/base.w,limit.h/base.h);
     const w=base.w*scale,h=base.h*scale;
@@ -107,6 +112,8 @@
     frame=0;
     if(!editor)return;
     area=bounds();
+    expandedArea=profile()==='mobile'?bounds(true):area;
+    editor.style.inset=[area.y,innerWidth-area.x-area.w,innerHeight-area.y-area.h,area.x].map(n=>n+'px').join(' ');
     measured.clear();
     const current=new Set(document.querySelectorAll('[data-hud-component]'));
     for(const node of nodes) if(!current.has(node)){resizeObserver.unobserve(node);nodes.delete(node)}
@@ -228,6 +235,8 @@
     field('collapsed').disabled=components[id][1]!==true;
     field('color').value=current.color;
     field('color').closest('label').hidden=id!=='cursor';
+    field('edge').checked=current.edge===true;
+    field('edge').closest('label').hidden=!canExpand(id,draft.profile);
     field('undo').disabled=!draft.undo.length;
     field('resetAll').textContent=draft.profile==='mobile'?'Mobilprofil zurücksetzen':'Alles zurücksetzen';
     field('apply').textContent=draft.readOnly?'Vorschau schließen':'Übernehmen';
@@ -248,7 +257,7 @@
     const id=draft.id;
     const next=component({...value(id),...changes},id,draft.profile);
     const settings=draft.layout[draft.profile];
-    if(Object.keys(defaults).every(k=>next[k]===defaults[k]))delete settings[id];
+    if(!customized(next))delete settings[id];
     else settings[id]=next;
     schedule();
   }
@@ -260,15 +269,16 @@
   }
   const percent = name => Number(field(name).value)/100;
   function moveTo(box,cx,cy,snap=false) {
+    const limit=placementArea(draft.id);
     if(snap){
       const closest=(n,points)=>points.reduce((best,p)=>Math.abs(n-p)<Math.abs(n-best)?p:best,Infinity);
       const other=[...buttons.keys()].filter(id=>id!==draft.id).map(boxFor).filter(Boolean);
-      const x=closest(cx,[area.x+box.w/2,area.x+area.w-box.w/2,...other.map(b=>b.x+b.w/2)]);
-      const y=closest(cy,[area.y+box.h/2,area.y+area.h-box.h/2,...other.map(b=>b.y+b.h/2)]);
+      const x=closest(cx,[limit.x+box.w/2,limit.x+limit.w-box.w/2,...other.map(b=>b.x+b.w/2)]);
+      const y=closest(cy,[limit.y+box.h/2,limit.y+limit.h-box.h/2,...other.map(b=>b.y+b.h/2)]);
       if(Math.abs(x-cx)<=8)cx=x;
       if(Math.abs(y-cy)<=8)cy=y;
     }
-    patch({x:(cx-area.x)/area.w,y:(cy-area.y)/area.h});
+    patch({x:(cx-limit.x)/limit.w,y:(cy-limit.y)/limit.h});
   }
   function nudge(dx,dy) {
     const box=boxFor(draft.id);
@@ -301,11 +311,11 @@
     }else{
       let x=anchor.x+dx,y=anchor.y+dy;
       if(draft.profile==='mobile'&&event.pointerType==='touch'){
-        const edge=12;
-        if(event.clientX<=area.x+edge)x=area.x+box.w/2;
-        else if(event.clientX>=area.x+area.w-edge)x=area.x+area.w-box.w/2;
-        if(event.clientY<=area.y+edge)y=area.y+box.h/2;
-        else if(event.clientY>=area.y+area.h-edge)y=area.y+area.h-box.h/2;
+        const limit=placementArea(draft.id), edge=12;
+        if(event.clientX<=limit.x+edge)x=limit.x+box.w/2;
+        else if(event.clientX>=limit.x+limit.w-edge)x=limit.x+limit.w-box.w/2;
+        if(event.clientY<=limit.y+edge)y=limit.y+box.h/2;
+        else if(event.clientY>=limit.y+limit.h-edge)y=limit.y+limit.h-box.h/2;
       }
       moveTo(box,x,y,field('snap').checked);
     }
@@ -395,6 +405,7 @@
           <label><input type="checkbox" data-hud-edit="collapsed"> Einklappen</label></div>
           <div class="he-row"><label><input type="checkbox" data-hud-edit="snap"> Einrasten</label>
           <label><input type="checkbox" data-hud-edit="guides"> Hilfslinien</label></div>
+          <label hidden><input type="checkbox" data-hud-edit="edge"> Seitlichen Bildschirmrand nutzen (Aussparung möglich)</label>
           <div class="he-row he-nudge" aria-label="Anzeige fein verschieben">
             <button type="button" data-hud-edit="left" aria-label="Nach links">←</button><button type="button" data-hud-edit="up" aria-label="Nach oben">↑</button>
             <button type="button" data-hud-edit="down" aria-label="Nach unten">↓</button><button type="button" data-hud-edit="right" aria-label="Nach rechts">→</button>
@@ -459,6 +470,14 @@
       syncFields();schedule();
     };
     field('guides').onchange=event=>{targets.querySelector('.he-guides').hidden=!event.target.checked};
+    field('edge').onchange=event=>{
+      if(!canExpand(draft.id,draft.profile))return;
+      const current=value(draft.id), edge=event.target.checked, box=boxFor(draft.id);
+      const previous=bounds(current.edge===true), limit=bounds(edge);
+      const center=box?box.x+box.w/2:previous.x+previous.w*current.x;
+      const x=current.x===null?null:(center-limit.x)/limit.w;
+      remember();patch({edge,x});
+    };
     for(const name of ['hidden','collapsed'])field(name).onchange=event=>{remember();patch({[name]:event.target.checked})};
     field('color').onchange=event=>{remember();patch({color:event.target.value})};
     for(const name of ['scale','opacity']){
