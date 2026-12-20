@@ -2,6 +2,8 @@
 (() => {
   'use strict';
   const key = 'klingensturm_hud_layout_v1';
+  const testTrial = document.querySelector('meta[name="ks-channel"][content="TEST"]') !== null &&
+    new URLSearchParams(location.search).has('abnahme');
   const components = {
     player:['Charakter · Leben und XP'], effects:['Buffs und Flüche',true],
     clock:['Zeit und Kills'], map:['Minimap'], mainQuest:['Hauptziele',true],
@@ -54,6 +56,7 @@
     return result;
   }
   function read() {
+    if(testTrial)return null;
     try {return localStorage.getItem(key)} catch (_) {return null}
   }
   let saved=normalize(read()), draft=null, hooks={}, editor=null, targets=null, recovery=null;
@@ -357,7 +360,7 @@
   }
   function open(desired,options={}) {
     if(!editor||draft||hooks.allowOpen?.()===false)return false;
-    const base=read(), p=profiles.includes(desired)?desired:profile(), readOnly=options.readOnly===true;
+    const base=read(), p=profiles.includes(desired)?desired:profile(), readOnly=testTrial||options.readOnly===true;
     draft={base,profile:p,scene:'overview',id:'player',layout:readOnly?empty():normalize(base),undo:[],readOnly,focus:document.activeElement};
     try {if(hooks.enter?.(draft.readOnly)===false){draft=null;return false}}
     catch(error){draft=null;console.error(error);return false}
