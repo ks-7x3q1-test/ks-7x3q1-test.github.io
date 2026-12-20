@@ -409,7 +409,7 @@ const GAME_VERSION='10.04', UPDATE_NUMBER=87;
 const SAVE_HANDOFF_VERSION=3;
 let workerVersion='Kein aktiver Service Worker', workerWaiting=false;
 function renderVersionInfo(){
- const info=`TEST · v${GAME_VERSION} · U87 Abnahme · Update ${UPDATE_NUMBER} · ${workerVersion}`;
+ const info=`TEST · v${GAME_VERSION} · U87 Sandbox · Update ${UPDATE_NUMBER} · ${workerVersion}`;
  document.getElementById('menuVersion').textContent=info;
  for(const el of document.querySelectorAll('.optionsVersion')){
   el.textContent=`${info} · Browser: ${navigator.onLine?'Online':'Offline'}${workerWaiting?' · Update wartet':''}`;
@@ -454,6 +454,9 @@ function initVersionInfo(){
 const $=id=>document.getElementById(id);
 const worldTrialId=new URLSearchParams(location.search).get('abnahme');
 function worldTrialAllowed(){return worldTrialId!==null}
+function isolatedRunContext(){return worldTrialAllowed()||!!sbxTrialProfile}
+function sandboxToolsAllowed(){return !!sbxTrialProfile?.tools}
+function gameplayAvailable(){return !!sbxTrialProfile||saveWriterStatus==='ready'}
 let worldTrialSeed=null;
 if(worldTrialId!==null)window.KSHudEditor=undefined;
 const cv=$('c');let ctx=cv.getContext('2d');
@@ -831,14 +834,14 @@ function profileAccount(source){
 }
 function loadMeta(account,settings){
  M={souls:0,cls:'krieger',mode:'normal',ach:{},achOn:{},cons:{},clsBest:{},will:0,tab:'play',bst:{},allyOwn:{},allyStart:'',sfx:70,mus:50,mute:worldTrialAllowed()};
- if(!worldTrialAllowed()){
+ if(!isolatedRunContext()){
   account??=readSaveAccount()||{};
   if(settings===undefined){
    try{settings=readSaveObject(localStorage.getItem(GLOBAL_SETTINGS_KEY))}
    catch(_){settings=null}
   }
   Object.assign(M,profileAccount(account),extractGlobalSettings(settings||account));
- }
+ }else if(settings)Object.assign(M,extractGlobalSettings(settings));
  M.ach??={};M.achOn??={};M.cons??={};M.clsBest??={};M.bst??={};M.allyOwn??={};
  M.will??=0;M.tab||='play';M.sfx??=70;M.mus??=50;
  if(M.mode==='impossible'){M.mode='normal';M.tier=3}
@@ -860,7 +863,7 @@ function saveWriterMessage(){
   error:'Der Browser konnte den Spielstand nicht sicher speichern. Prüfe den verfügbaren Speicher und lade dieses Fenster neu.'
  };
  let el=$('saveWriterNotice');
- if(saveWriterStatus==='ready'){el?.remove();return}
+ if(gameplayAvailable()){el?.remove();return}
  if(!el){
   el=document.createElement('section');el.id='saveWriterNotice';el.setAttribute('role','alert');
   el.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#090807ee;padding:24px;color:#fff4de;font:18px system-ui;text-align:center';
@@ -881,7 +884,7 @@ function saveWriterMessage(){
    }catch(e){feedback.textContent=e.message||'Die gespeicherten Daten konnten nicht gelesen werden.'}
   };
   backup.textContent='Speicherdiagnose sichern';backup.onclick=()=>{
-   if(worldTrialAllowed())return;
+   if(isolatedRunContext())return;
    try{
     const data={aktuell:Object.fromEntries([...saveWriterKeys,saveJournalKey].map(key=>[key,localStorage.getItem(key)])),
      zuletztGelesen:saveWriterSnapshotBytes?Object.fromEntries(saveWriterSnapshotBytes):null};
@@ -893,7 +896,7 @@ function saveWriterMessage(){
  el.querySelector('p').textContent=lines[saveWriterStatus]||lines.error;
 }
 function readSaveForExport(){
- if(worldTrialAllowed())throw Error('Spielstandexporte sind in isolierten Prüfläufen gesperrt.');
+ if(isolatedRunContext())throw Error('Spielstandexporte sind in isolierten Prüfläufen gesperrt.');
  if(localStorage.getItem(saveJournalKey)!==null)throw Error('Eine Speicherung ist noch nicht abgeschlossen. Sichere bei Bedarf die Speicherdiagnose.');
  const entries=saveWriterKeys.map(key=>[key,localStorage.getItem(key)]);
  if(localStorage.getItem(saveJournalKey)!==null||entries.some(([key,value])=>localStorage.getItem(key)!==value))
@@ -928,16 +931,16 @@ function setSaveWriterStatus(next){
  if(document.body)saveWriterMessage();
 }
 function saveWriterSnapshot(){
- if(worldTrialAllowed())return;
+ if(isolatedRunContext())return;
  saveWriterSnapshotBytes=new Map(saveWriterKeys.map(key=>[key,localStorage.getItem(key)]));
  saveSettingsSnapshot=localStorage.getItem(GLOBAL_SETTINGS_KEY);
 }
 function saveWriterMatches(){
- return !worldTrialAllowed()&&saveWriterSnapshotBytes&&localStorage.getItem(GLOBAL_SETTINGS_KEY)===saveSettingsSnapshot&&
+ return !isolatedRunContext()&&saveWriterSnapshotBytes&&localStorage.getItem(GLOBAL_SETTINGS_KEY)===saveSettingsSnapshot&&
   saveWriterKeys.every(key=>localStorage.getItem(key)===saveWriterSnapshotBytes.get(key));
 }
 function saveWriterReady(){
- if(worldTrialAllowed())return false;
+ if(isolatedRunContext())return false;
  if(saveWriterStatus!=='ready')return false;
  try{
   if(saveWorkerController&&navigator.serviceWorker.controller!==saveWorkerController){setSaveWriterStatus('update');return false}
@@ -947,12 +950,12 @@ function saveWriterReady(){
  return false;
 }
 function applySaveValue(key,value){
- if(worldTrialAllowed())return;
+ if(isolatedRunContext())return;
  if(value===null)localStorage.removeItem(key);
  else localStorage.setItem(key,value);
 }
 function recoverSaveWrites(profile=activeSaveProfile){
- if(worldTrialAllowed())return false;
+ if(isolatedRunContext())return false;
  const raw=localStorage.getItem(profile.journal);
  if(raw===null)return true;
  const entries=JSON.parse(raw);
@@ -969,7 +972,7 @@ function recoverSaveWrites(profile=activeSaveProfile){
  return true;
 }
 function commitSaveWrites(writes,{journal=writes.length>1}={}){
- if(worldTrialAllowed()||!saveWriterReady()||new Set(writes.map(e=>e.key)).size!==writes.length||
+ if(isolatedRunContext()||!saveWriterReady()||new Set(writes.map(e=>e.key)).size!==writes.length||
   writes.some(({key,value})=>!saveWriterKeys.includes(key)||value!==null&&typeof value!=='string'))return false;
  const entries=writes.map(({key,value})=>({key,value,old:saveWriterSnapshotBytes.get(key)})).filter(e=>e.old!==e.value);
  if(!entries.length)return true;
@@ -1077,6 +1080,7 @@ function switchSaveProfile(id){
 }
 async function acquireSaveWriter(){
  if(worldTrialAllowed()){setSaveWriterStatus('ready');return}
+ if(sbxTrialProfile)return;
  if(saveWriterRequest||window.KSHudEditor?.readOnly||localSaveWriter&&document.hidden)return;
  const controller=new AbortController();saveWriterRequest=controller;
  let timer;
@@ -1116,9 +1120,10 @@ function suspendSaveWriter(){
  if(saveWriterStatus==='ready')saveWriterStatus='waiting';
 }
 function saveAndSuspendWriter(){
+ if(isolatedRunContext())return;
  try{autoSave()}finally{suspendSaveWriter()}
 }
-addEventListener('storage',e=>{if(e.key===null||e.key===GLOBAL_SETTINGS_KEY||saveWriterKeys.includes(e.key)||e.key===saveJournalKey)saveWriterReady()});
+addEventListener('storage',e=>{if(!isolatedRunContext()&&(e.key===null||e.key===GLOBAL_SETTINGS_KEY||saveWriterKeys.includes(e.key)||e.key===saveJournalKey))saveWriterReady()});
 addEventListener('pageshow',acquireSaveWriter);
 if(document.querySelector('meta[name="ks-worker-handoff"]'))navigator.serviceWorker?.addEventListener('controllerchange',()=>{
  suspendSaveWriter();
@@ -1127,7 +1132,7 @@ if(document.querySelector('meta[name="ks-worker-handoff"]'))navigator.serviceWor
 addEventListener('pagehide',saveAndSuspendWriter);
 addEventListener('keydown',e=>{
  if(window.KSHudEditor?.active)return;
- if(saveWriterStatus==='ready'||$('saveWriterNotice')?.contains(e.target))return;
+ if(gameplayAvailable()||$('saveWriterNotice')?.contains(e.target))return;
  e.preventDefault();e.stopImmediatePropagation();
 },true);
 // Start promptly when loaded as a same-origin frame or by an offline document.
@@ -1135,6 +1140,10 @@ queueMicrotask(acquireSaveWriter);
 let expeditionEndCommit=false,worldEndCommit=false,ordinaryEndCommit=false;
 const rewardLockName='klingensturm_meta_expedition';
 function withRewardWrite(task,retry,done){
+ if(sbxTrialProfile){
+  try{task()}catch(error){retry(error)}finally{done?.()}
+  return;
+ }
  const generation=saveProfileGeneration;
  const sameContext=()=>saveProfileGeneration===generation;
  const award=()=>{
@@ -1146,7 +1155,7 @@ function withRewardWrite(task,retry,done){
   .catch(error=>{if(sameContext())retry(error)}).finally(()=>{if(sameContext())done?.()});
 }
 function readStoredMeta(key){
- if(worldTrialAllowed())return null;
+ if(isolatedRunContext())return null;
  try{return readSaveObject(localStorage.getItem(key??saveMetaKey))}catch(_){return null}
 }
 function mergeExpeditionClaims(current,stored){
@@ -1204,7 +1213,12 @@ function earnRunSouls(amount){
  pendingRunSoulAward=rewardRunId;
 }
 function saveMetaWithWrites(extra=[],{settleMerchant=false}={}){
- if(merchantGrant||window.KSHudEditor?.active||sbxTrialProfile||expeditionEndCommit||worldEndCommit||ordinaryEndCommit)return false;
+ if(merchantGrant||window.KSHudEditor?.active||expeditionEndCommit||worldEndCommit||ordinaryEndCommit)return false;
+ if(sbxTrialProfile){
+  if(extra.length)return false;
+  if(settleMerchant||hasPendingRunSoulAward()){delete M.merchantReservation;pendingRunSoulAward=null}
+  return true;
+ }
  try{
   let value=prepareSaveMeta();
   if(value===null)return false;
@@ -1304,7 +1318,7 @@ function applyAch(full){if(mode==='daily')return;for(const a of ACH)if(M.ach[a.i
 function checkAch(){if(mode==='sandbox')return;for(const a of ACH)if(!M.ach[a.id]&&a.c()){M.ach[a.id]=true;M.achOn[a.id]=true;saveMeta();snd('ach');banner=`🏆 ERFOLG: ${a.n} – Bonus ab nächstem Run: ${a.b}`;bannerT=5}}
 
 // ===== MENÜ =====
-function slotInfo(i){if(worldTrialAllowed())return null;try{return saveSlotData(localStorage.getItem(saveSlotKey(i)))}catch(_){return null}}
+function slotInfo(i){if(isolatedRunContext())return null;try{return saveSlotData(localStorage.getItem(saveSlotKey(i)))}catch(_){return null}}
 function saveSlotDate(d){
  return typeof d.date==='string'?d.date.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]):'';
 }
@@ -1331,11 +1345,11 @@ function renderMenu(){$('souls').textContent=`👻 ${fmt(M.souls)} Seelen`;
  for(let i=1;i<=4;i++){const d=slotInfo(i),div=document.createElement('div');div.className='item';const sn=i===4?'🔄 Auto-Slot':'Slot '+i;
   if(d&&MODES[d.mode]){const c=CLS.find(c=>c.k===d.cls)||CLS[0];
    div.innerHTML=`<b>${sn}</b><br><small>${MODES[d.mode].n} · ${c.n}<br>${Number.isSafeInteger(d.tier)&&d.tier&&TIER[d.tier]?TIER[d.tier].n+' · ':''}Lv ${d.p.lvl} · ⏱ ${fmtT(d.time)}${Number.isSafeInteger(d.wave)&&d.wave?` · Welle ${d.wave}`:''}${Number.isSafeInteger(d.cycle)&&d.cycle>1?` · Zyklus ${d.cycle}`:''}<br>${saveSlotDate(d)}${Number.isSafeInteger(d.deaths)&&d.deaths?`<br><b style="color:#f66">💀 ${d.deaths}/3 Tode</b>`:''}</small>`;
-   div.appendChild(mkBtn('▶ Laden',()=>loadGame(i)));
+   div.appendChild(mkBtn(d.mode==='sandbox'?'Historischer Sandbox-Stand':'▶ Laden',()=>loadGame(i),d.mode==='sandbox'));
    const del=mkBtn('🗑 Löschen',()=>{if(!del.dataset.ok){del.dataset.ok=1;del.textContent='⚠ Sicher? Nochmal klicken';del.style.borderColor='#f55';setTimeout(()=>{if(del.isConnected){delete del.dataset.ok;del.textContent='🗑 Löschen';del.style.borderColor=''}},3000);return}if(commitSaveWrites([{key:saveSlotKey(i),value:null}]))renderMenu()});div.appendChild(del)}
   else{
-   const raw=worldTrialAllowed()?null:localStorage.getItem(saveSlotKey(i));
-   div.innerHTML=`<b>${sn}</b><br><small>${worldTrialAllowed()?'In der Abnahme gesperrt':raw===null?'leer':'Belegt · '+saveSlotProblem(raw)}</small>`;
+   const raw=isolatedRunContext()?null:localStorage.getItem(saveSlotKey(i));
+   div.innerHTML=`<b>${sn}</b><br><small>${isolatedRunContext()?'Im Prüflauf gesperrt':raw===null?'leer':'Belegt · '+saveSlotProblem(raw)}</small>`;
   }
   sl.appendChild(div)}
  const md=$('modes');md.innerHTML='';M.sub=M.sub||{};const ms=M.sub.modes||'mode';M.skulls=M.skulls||[];
@@ -1367,7 +1381,9 @@ function renderMenu(){$('souls').textContent=`👻 ${fmt(M.souls)} Seelen`;
  else{const tr=document.createElement('div');tr.className='row';tr.style.width='100%';
   for(const k in MODES){if(k==='impossible')continue;const m=MODES[k],d=document.createElement('div');d.className='item cls'+(M.mode===k?' sel':'');
   const di=k==='daily'?dailyInfo():null,rec=k==='daily'?`<br><small style="color:#fc3">Heute: ${di.cls.n} · ${di.mods.map(x=>x.n+' ('+x.d+')').join(' · ')}<br>Bestwert heute: ${M.daily&&M.daily.d===chSeed()?M.daily.best:0} · Allzeit: ${M.dailyBest||0}</small>`:k==='normal'?`<br><small style="color:#fc3">Bester Zyklus: ${M.best_cycle||1} · Siege: ${M.wins_norm||0}</small>`:k==='endless'?`<br><small style="color:#fc3">Rekord: Welle ${M.best_endless||0}</small>`:k==='bossrush'?`<br><small style="color:#fc3">Rekord: ${M.best_rush||0} Bosse</small>`:k==='impossible'?`<br><small style="color:#fc3">Siege: ${M.wins_imp||0}</small>`:'';
-  d.innerHTML=`<b>${m.n}</b><br><small>${m.d}</small>${rec}`;d.appendChild(mkBtn(M.mode===k?'✔ Gewählt':'Wählen',()=>{M.mode=k;saveMeta();renderMenu()}));tr.appendChild(d)}
+  d.innerHTML=`<b>${m.n}</b><br><small>${k==='sandbox'?'Isolierte Läufe mit regulären Spielregeln.':m.d}</small>${rec}`;
+  d.appendChild(k==='sandbox'?mkBtn('Einrichten',openSandboxSetup):mkBtn(M.mode===k?'✔ Gewählt':'Wählen',()=>{M.mode=k;saveMeta();renderMenu()}));
+  tr.appendChild(d)}
   md.appendChild(tr)}
  const cl=$('classes');cl.innerHTML='';
  for(const c of CLS){if(c.secret&&!M.origin){const d=document.createElement('div');d.className='item cls';d.innerHTML='<b>❓ Geheime Klasse</b>';cl.appendChild(d);continue}
@@ -1660,8 +1676,8 @@ function captureMerchantPurchase(){
  };
 }
 function commitMerchantPurchase(item,cost){
- if(merchantGrant||worldTrialAllowed())return false;
- const saveRun=cost>0&&playRule('canSaveRun');
+ if(merchantGrant||isolatedRunContext()&&!sbxTrialProfile)return false;
+ const checkpoint=cost>0&&playRule('canSaveRun'),saveRun=checkpoint&&!sbxTrialProfile;
  const slot=saveRun?(curSlot||[4,1,2,3].find(i=>localStorage.getItem(saveSlotKey(i))===null)):null;
  if(saveRun&&!slot){$('upT').textContent='Wähle zuerst im Pausenmenü einen Speicherplatz für diesen Lauf.';return false}
  // Bereits verdiente Seelen werden vor der neuen Reservierung gebucht.
@@ -1673,10 +1689,10 @@ function commitMerchantPurchase(item,cost){
   M.souls-=cost;
   GR.buys++;
   let granted;
-  merchantGrant=saveRun?'checkpoint':'temporary';
+  merchantGrant=checkpoint?'checkpoint':'temporary';
   try{granted=item.f()}finally{merchantGrant=null}
   if(granted===false){undo();$('upT').textContent='Diese Ware kann in diesem Lauf gerade nicht genutzt werden.';return false}
-  if(cost===0)return true;
+  if(cost===0||sbxTrialProfile)return true;
   if(saveRun){
    const run=prepareSaveGame(slot);
    if(run&&saveMetaWithWrites([{key:saveSlotKey(slot),value:JSON.stringify(run)}])){curSlot=slot;return true}
@@ -1774,7 +1790,7 @@ function ritualTick(dt){const R=ritual;if(!R||R.done||area!=='world')return;
   if(R.ch>=25){try{orbBurst(70,1)}catch(_){}vfx('epic',R.alt.x,R.alt.y-60,4);vfx('xholy',R.alt.x,R.alt.y,4);shake=Math.max(shake,.8);R.boss=spawnOrigin(R.alt)}}}
 const spawnCyclePortal=()=>({x:C,y:C-310});
 function nearbyInteraction(){
- if(state!=='play'||paused||userPause||photo||showMap||mobilePortrait()||window.KSHudEditor?.active||saveWriterStatus!=='ready')return null;
+ if(state!=='play'||paused||userPause||photo||showMap||mobilePortrait()||window.KSHudEditor?.active||!gameplayAvailable())return null;
  if(area!=='world'){
   if(arena?.exit&&Math.hypot(p.x-AX,p.y-(AY+ARR-100))<p.r+46)
    return {point:arena,label:'Gebiet verlassen',act:requestDungeonExit};
@@ -1915,7 +1931,7 @@ addEventListener('keydown',e=>{if(window.KSHudEditor?.active||e.target?.closest?
  if((k==='+'||k==='=')&&state==='play')setZoom(1);if(k==='-'&&state==='play')setZoom(-1);
  if(k==='v'){fxLvl=(fxLvl+1)%3;M.fx=fxLvl;saveGlobalSettings()}
  if(k==='n'){showDmg=!showDmg;M.dmg=showDmg;saveGlobalSettings()}
- if(k==='b'&&!held&&!e.repeat&&mode==='sandbox'&&state==='play'&&!userPause){if(sbxOpen)closeSbx();else if(!paused)openSbx()}
+ if(k==='b'&&!held&&!e.repeat&&sandboxToolsAllowed()&&state==='play'&&!userPause){if(sbxOpen)closeSbx();else if(!paused)openSbx()}
  if(state==='play'&&!paused&&(k==='p'||k==='escape'))setPause(!userPause);
  if(((activeGearOffer&&cur===activeGearOffer.actions)||(activeWeaponOffer&&cur===activeWeaponOffer.actions)||(rewardActions&&cur===rewardActions))&&(held||e.repeat))return;
  if(paused&&cur&&k.length===1&&'123'.includes(k)&&cur[+k-1])cur[+k-1]();else if(paused&&curSkip&&k==='4')curSkip()});
@@ -1964,7 +1980,7 @@ function realmRewards(r,point,weaponId){
  return {boxes,weapon:{...point(3),w:wById(weaponId)||WPN[r.wpn],dungeonRecovered:true}};
 }
 function installRealmRewards({boxes,weapon}){chests.push(...boxes);loot.push(weapon)}
-const realmClaims=()=>readSaveAccount()?.realmClaims;
+const realmClaims=()=>sbxTrialProfile?M.realmClaims:readSaveAccount()?.realmClaims;
 function recoverRealmRewards(r,receipt,position){
  return realmRewards(r,i=>{
   const saved=receipt?.positions?.[i];
@@ -1985,14 +2001,14 @@ function restoreRealmClaims(saved){
 function claimRealm(r,e){
  const run=rewardRunId;
  const award=()=>{
-  if(rewardRunId!==run||state!=='play'||realmDone[r.k]||!saveWriterReady())return;
+  if(rewardRunId!==run||state!=='play'||realmDone[r.k]||!sbxTrialProfile&&!saveWriterReady())return;
   const marker=realmClaimId(r),souls=500*r.mul;
   const inRealm=area==='realm'&&arena.realm===r;
   const returnTo=inRealm?arena.ret:p;
   const receipt=realmClaims()?.[marker];
   if(receipt?.importConsumed){realmDone[r.k]=true;banner='Diese Dimensionsbelohnung wurde bereits gebucht.';bannerT=5;return}
-  const slot=curSlot||[4,1,2,3].find(i=>localStorage.getItem(saveSlotKey(i))===null);
-  const saveable=!['hardcore','daily','sandbox'].includes(mode);
+  const saveable=!sbxTrialProfile&&!['hardcore','daily','sandbox'].includes(mode);
+  const slot=saveable?(curSlot||[4,1,2,3].find(i=>localStorage.getItem(saveSlotKey(i))===null)):0;
   const retry=label=>{banner=label;bannerT=3;gT(()=>claimRealm(r,e),2000)};
   if(saveable&&!slot){retry('💾 Für die Dimensionsbelohnung zuerst einen Spielstand im Pause-Menü speichern.');return}
   const rewards=inRealm?realmRewards(r,i=>i===3?{x:e.x,y:e.y+120}:{x:e.x+90*(i-1),y:e.y},receipt?.weaponId)
@@ -2315,6 +2331,7 @@ function addPortal(z,initial=false){
  ensureDungeonId(portal);portals.push(portal);
 }
 function reset(clsKey,loading){gClr();
+ LSP.a=0;LSP.t=-9;aiT=0;hitStop=0;
  setChestLayout(false);
  S=baseStats();W=wStd();const hp=baseHp();
  p={x:C,y:C,r:14,hp,maxHp:hp,lvl:1,xp:0,next:12,cd:0,dashCd:0,dashT:0,dx:0,dy:0,inv:0,ang:0,dHit:new Set(),slowT:0};
@@ -2361,7 +2378,7 @@ function reset(clsKey,loading){gClr();
    for(let i=0;i<9;i++)shards.push({...worldPoint('splitter-'+i,standardWorld?1+i%6:1+Math.floor(runRandom()*6),20+Math.floor(i/6),20),got:false});
    shards.push({x:AX,y:AY+200,got:false,secret:true,...(standardWorld?{id:'splitter-geheimkammer'}:{})})}}
  else if(mode==='bossrush'){for(let i=0;i<6;i++){const a=i*TAU/6+.5;shrines.push({x:C+Math.cos(a)*1200,y:C+Math.sin(a)*1200,cd:0})}for(let i=0;i<3;i++){const a=i*TAU/3;rwells.push({x:C+Math.cos(a)*650,y:C+Math.sin(a)*650,cd:0})}}
- CL=CLS.find(c=>c.k===clsKey&&(!c.secret||M.origin)&&(mode==='daily'||!c.cost||M['cls_'+c.k]))||CLS[0];CL.f();clsUps=new Set(Object.keys(lv));applyAch(true);RB=loading?{}:makeRB();applyRB();shieldC=S.shield;hist=[];calcGate(true);
+ CL=CLS.find(c=>c.k===clsKey&&(sbxTrialStarting||(!c.secret||M.origin)&&(mode==='daily'||!c.cost||M['cls_'+c.k])))||CLS[0];CL.f();clsUps=new Set(Object.keys(lv));applyAch(true);RB=loading?{}:makeRB();applyRB();shieldC=S.shield;hist=[];calcGate(true);
  if(questsOn())for(let i=0;i<3;i++)quests.push(newQuest());
  if(!loading&&mode!=='sandbox'){const ew=mlv('e_wpn');if(ew&&W===wStd())W=rollWeapon(ew>=2?2:1,ew>=2?3:2);
   if(((M.cstar||{})[CL.k]||0)>=3&&mode!=='daily'){const c=UP[2].filter(x=>!needSwap(x)&&!x.needAlly);if(c.length)applyUp(choice(c).n,1)}
@@ -2479,11 +2496,15 @@ async function identifyHistoricalSave(raw){
  const hex=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');
  return {...d,rewardRunId:`legacy-${full?'run':'checkpoint'}-${hex}`};
 }
-function startRun(md,clsKey,sv,slot){if(worldTrialAllowed()?(!sbxTrialStarting||sv||slot):!saveWriterReady())return;
+function startRun(md,clsKey,sv,slot){
+ if(sbxTrialStarting){if(!sbxTrialProfile||sv||slot)return}
+ else if(isolatedRunContext()||!saveWriterReady())return;
+ if(md==='sandbox'&&!sbxTrialStarting){if(!sv&&!slot)openSandboxSetup();return}
  if(sv?.world&&(sv.mode!==md||!worldSaveValid(sv,activeSaveProfile.id))||sv?.dungeonState&&!dungeonSaveValid(sv,activeSaveProfile.id))return;
  saveLoadIntent++;if(!sbxTrialStarting)sbxTrialExit();tier=sv?(sv.tier||0):selectedDifficulty(EXP?'expedition':md);if(tier===2&&!M.tierUnl&&!sv)tier=1;seededRunRandom=worldTrialSeed!==null?mulberry32(worldTrialSeed):null;DM=new Set();if(playRule('fixedDailyClass',EXP?'expedition':md)&&!sv){const di=dailyInfo();clsKey=di.cls.k;DM=new Set(di.mods.map(x=>x.k));seededRunRandom=mulberry32(chSeed()*7+13)}
  mode=md;prepareWorld(md,sv);resetDungeonState();
  worldSeedRandom=standardWorld?mulberry32(standardWorld.seed^0xf00d1234):null;
+ BDBAG=[];BDNEXT=null;NAB=newAbilityRunState();hudUpdateAt=0;
  try{reset(clsKey,!!sv)}finally{worldSeedRandom=null}
  if(sv?.world)worldPortalSequence=sv.world.portalSequence;
  curSlot=slot||0;slotDeaths=sv&&sv.deaths||0;
@@ -2570,6 +2591,7 @@ function loadGame(slot){
  if(!saveWriterReady())return;
  const key=saveSlotKey(slot),raw=localStorage.getItem(key),d=slotInfo(slot);
  if(!d||!MODES[d.mode])return;
+ if(d.mode==='sandbox')return;
  const intent=++saveLoadIntent;
  if(readRewardRunId(d)){startRun(d.mode,d.cls,d,slot);return}
  saveOperations++;
@@ -2641,9 +2663,9 @@ function setPause(v){if(state!=='play')return;userPause=v;mouse.down=false;$('pa
   $('vicBtn').style.display=endeCyc===cycle&&FULL()&&mode!=='sandbox'?'':'none';
   $('pquests').innerHTML=quests.length?'📜 '+quests.map(q=>`${q.d} (${Math.min(q.c,q.n)}/${q.n})`).join(' · '):'';renderPause();renderSettings($('popt'),1)}}
 function renderPause(){const el=$('psave');el.innerHTML='';
- if(mode==='sandbox'){
+ if(sandboxToolsAllowed()){
   const b=document.createElement('button');b.type='button';b.textContent='Sandbox';
-  b.onclick=()=>{if(mode==='sandbox'&&userPause){setPause(false);openSbx()}};
+  b.onclick=()=>{if(sandboxToolsAllowed()&&userPause){setPause(false);openSbx()}};
   el.append(b);
  }
  if(sbxTrialProfile){el.insertAdjacentHTML('beforeend','<p>Dieser Testlauf wird nicht gespeichert.</p>');return}
@@ -2666,6 +2688,7 @@ function renderPause(){const el=$('psave');el.innerHTML='';
  el.insertAdjacentHTML('beforeend',`<p class="help" style="width:100%">${note}</p>`)}
 function toMenu(){
  if(state!=='play')return;
+ const isolated=!!sbxTrialProfile;
  if(!sbxTrialProfile){
   let issue='Speichern fehlgeschlagen. Dein Lauf bleibt geöffnet. Versuche es erneut.';
   let saved=false;
@@ -2690,7 +2713,8 @@ function toMenu(){
   }
  }
  gClr();seededRunRandom=null;shake=0;for(const id of['up','sbx','skip'])$(id).style.display='none';setChestLayout(false);paused=false;cur=null;clearRewardOffer();sbxTrialExit();sbxOpen=false;userPause=false;state='menu';M.tab='play';$('pause').style.display='none';
- $('last').innerHTML='<h2>Run unterbrochen</h2>Wenn du gespeichert hast, lade oben deinen Spielstand.';renderMenu();$('menu').style.display='flex'}
+ $('last').innerHTML=isolated?'<h2>Prüflauf verlassen</h2>Der Testfortschritt bleibt in der laufenden Sitzung nicht erhalten.':
+  '<h2>Run unterbrochen</h2>Wenn du gespeichert hast, lade oben deinen Spielstand.';renderMenu();$('menu').style.display='flex'}
 function victory(){userPause=false;$('pause').style.display='none';endRun(false,true)}
 function giveUp(){userPause=false;$('pause').style.display='none';endRun(false)}
 
@@ -3134,7 +3158,7 @@ function sbxEntries(){
  return cats.filter(c=>c.entries.length||c.key==='reports'&&!TOUCH);
 }
 let sbxCategory='player';
-function sbxAllowed(){return state==='play'&&mode==='sandbox'&&sbxOpen&&paused&&!userPause}
+function sbxAllowed(){return state==='play'&&sandboxToolsAllowed()&&sbxOpen&&paused&&!userPause}
 function sbxWeapon(base,lv){
  const w=wMk(base);
  if(lv!=null)w.aff._lv=lv;
@@ -3450,7 +3474,7 @@ $('sbx').addEventListener('keydown',e=>{
  }
 });
 function openSbx(category){
- if(state!=='play'||mode!=='sandbox'||paused||userPause)return;
+ if(state!=='play'||!sandboxToolsAllowed()||paused||userPause)return;
  sbxOpen=true;paused=true;mouse.down=false;mouse.r=false;
  if(sbxViewRun!==GR){sbxViews.clear();sbxViewRun=GR;sbxCategory='player'}
  if(category)sbxCategory=category;
@@ -3469,7 +3493,7 @@ $('sbxMobileResetApply').onclick=()=>{
  if(!TOUCH||!sbxAllowed()||$('sbxMobileResetConfirm').hidden||blockPortraitEntry('die Sandbox neu zu starten'))return;
  if(!sandboxTrialWritable())return;
  closeSbx();
- if(sbxTrialNew()){
+ if(restartSandboxRun()){
   $('sbxMobileNote').value='';$('sbxMobileReport').value='';$('sbxMobileReport').hidden=true;
   openSbx();
  }
@@ -3771,26 +3795,120 @@ function sbxTrialExit(){
  activeSaveProfile=sbxTrialProfile.profile;
  standardWorldSeed=sbxTrialProfile.worldSeed;worldTrialSeed=null;
  sbxTrialProfile=null;sbxTrialCase=null;
- applyVol();
+ sbxSpd=1;applyLoadedSettings();saveWriterMessage();
+ if(!worldTrialAllowed())void acquireSaveWriter();
 }
-function sandboxTrialWritable(){return worldTrialAllowed()||saveWriterReady()}
+function finishIsolatedRun(action){
+ const current=sbxTrialProfile;
+ try{return action()}finally{
+  if(current&&sbxTrialProfile===current&&state==='menu'&&!expeditionEndCommit){
+   sbxTrialExit();renderMenu();
+  }
+ }
+}
+function sandboxTrialWritable(){return worldTrialAllowed()||state==='menu'||sandboxToolsAllowed()}
+function sandboxRunChoices(){
+ const profiles=[{id:'classic',label:'Classic'},{id:'standard',label:'Standard'}];
+ const modes=Object.entries(MODES).filter(([id])=>!['sandbox','impossible'].includes(id)).map(([id,entry])=>({
+  id,label:id==='daily'?'Tages-Herausforderung':entry.n,
+  difficulties:TIER.flatMap((difficulty,index)=>supportsDifficulty(id,index)?[{id:index,label:difficulty.n}]:[])
+ }));
+ const daily=modes.find(entry=>entry.id==='daily');
+ if(daily)modes.splice(modes.indexOf(daily)+1,0,{...daily,id:'weekly',label:'Wochen-Herausforderung'});
+ return {profiles,modes};
+}
 function sbxTrialNew(cls=CL.k,options=null){
  if(blockPortraitEntry('den Sandbox-Test zu starten')||!sandboxTrialWritable())return false;
- if(options&&(!worldTrialAllowed()||!Object.hasOwn(SAVE_PROFILES,options.profile)||
-    !Object.hasOwn(MODES,options.mode)||!saveInt(options.worldSeed,0,0xffffffff)||
-    !supportsDifficulty(options.mode,options.difficulty)))return false;
- if(!sbxTrialProfile)sbxTrialProfile={meta:M,fx:fxLvl,dmg:showDmg,profile:activeSaveProfile,worldSeed:standardWorldSeed};
- M=JSON.parse(JSON.stringify(sbxTrialProfile.meta));
- M.gWin=true;M.autoS=0;
+ const gameMode=options?.mode==='weekly'?'daily':options?.mode||'sandbox';
+ if(options&&(!Object.hasOwn(SAVE_PROFILES,options.profile)||['sandbox','impossible'].includes(gameMode)||
+    !Object.hasOwn(MODES,gameMode)||!saveInt(options.worldSeed,0,0xffffffff)||
+    !supportsDifficulty(gameMode,options.difficulty)))return false;
+ if(!sbxTrialProfile){
+  sbxTrialProfile={meta:M,fx:fxLvl,dmg:showDmg,profile:activeSaveProfile,worldSeed:standardWorldSeed};
+  if(!worldTrialAllowed())suspendSaveWriter();
+ }
+ sbxTrialProfile.tools=options?options.tools===true:true;
+ sbxTrialProfile.setup=options?{...options}:null;
+ const settings=extractGlobalSettings(sbxTrialProfile.meta);
+ loadMeta({},settings);
+ if(!options)M.gWin=true;
+ sbxSpd=1;
  activeSaveProfile=options?SAVE_PROFILES[options.profile]:sbxTrialProfile.profile;
  standardWorldSeed=options?.worldSeed??sbxTrialProfile.worldSeed;
  worldTrialSeed=options?.worldSeed??null;
- if(options){M.mode=options.mode;M.tier=options.difficulty;M.tierUnl=1}
+ if(options){M.mode=gameMode;M.chW=options.mode==='weekly'||options.weekly===true;M.tier=options.difficulty;M.tierUnl=1}
+ saveWriterMessage();
  sbxTrialStarting=true;
- try{startRun(options?.mode||'sandbox',cls,null,0)}finally{sbxTrialStarting=false}
+ try{startRun(gameMode,cls,null,0)}finally{sbxTrialStarting=false}
  if(!options){queue=[];enemies=[];eprojs=[];projs=[]}
  sbxTrialCase=null;
  return state==='play';
+}
+function restartSandboxRun(){
+ return sandboxToolsAllowed()&&sbxTrialNew(CL.k,sbxTrialProfile.setup);
+}
+function openSandboxSetup(){
+ if(state!=='menu')return;
+ let dialog=$('sandboxSetup');
+ if(!dialog){
+  dialog=document.createElement('dialog');dialog.id='sandboxSetup';
+  dialog.setAttribute('aria-labelledby','sandboxSetupTitle');
+  dialog.innerHTML=`
+   <h2 id="sandboxSetupTitle">Sandbox und Realtest</h2>
+   <p>Wähle die regulären Spielregeln für einen separaten Lauf. Der Fortschritt wird beim Verlassen verworfen.</p>
+   <form>
+    <div class="sandbox-setup-fields">
+     <label>Profil<select id="sandboxProfile"></select></label>
+     <label>Modus<select id="sandboxMode"></select></label>
+     <label>Schwierigkeit<select id="sandboxDifficulty"></select></label>
+     <label>Klasse<select id="sandboxClass"></select></label>
+     <label>Seed<input id="sandboxSeed" type="number" min="0" max="4294967295" step="1" placeholder="Zufalls-Seed"></label>
+    </div>
+    <p id="sandboxSetupFeedback" role="status"></p>
+    <div class="sandbox-setup-actions">
+     <button type="button" data-sandbox-run="sandbox">Sandbox mit Werkzeugen starten</button>
+     <button type="button" data-sandbox-run="realtest">Realtest starten</button>
+     <button type="button" id="sandboxSetupClose">Schließen</button>
+    </div>
+   </form>`;
+  document.body.append(dialog);
+  const {profiles,modes}=sandboxRunChoices();
+  const fill=(field,choices)=>field.replaceChildren(...choices.map(({id,label})=>new Option(label,id)));
+  fill($('sandboxProfile'),profiles);
+  fill($('sandboxMode'),modes);
+  fill($('sandboxClass'),CLS.map(c=>({id:c.k,label:c.n})));
+  $('sandboxProfile').value=activeSaveProfile.id;
+  $('sandboxMode').value=modes.some(entry=>entry.id===M.mode)?M.mode:'normal';
+  $('sandboxClass').value=M.cls||'krieger';
+  const selectDifficulty=()=>{
+   const row=modes.find(entry=>entry.id===$('sandboxMode').value);
+   const before=Number($('sandboxDifficulty').value||M.tier||0);
+   fill($('sandboxDifficulty'),row.difficulties);
+   if(row.difficulties.some(d=>d.id===before))$('sandboxDifficulty').value=String(before);
+   $('sandboxClass').disabled=['daily','weekly'].includes(row.id);
+  };
+  $('sandboxMode').onchange=selectDifficulty;
+  selectDifficulty();
+  $('sandboxSetupClose').onclick=()=>dialog.close();
+  dialog.querySelector('form').onsubmit=event=>event.preventDefault();
+  for(const button of dialog.querySelectorAll('[data-sandbox-run]'))button.onclick=()=>{
+   const seedInput=$('sandboxSeed');
+   const seed=seedInput.value===''?crypto.getRandomValues(new Uint32Array(1))[0]:seedInput.valueAsNumber;
+   if(!seedInput.checkValidity()||!saveInt(seed,0,0xffffffff)){
+    $('sandboxSetupFeedback').textContent='Der Seed muss zwischen 0 und 4294967295 liegen.';return;
+   }
+   if(blockPortraitEntry('den Prüflauf zu starten'))return;
+   const setup={mode:$('sandboxMode').value,profile:$('sandboxProfile').value,difficulty:Number($('sandboxDifficulty').value),
+    worldSeed:seed,tools:button.dataset.sandboxRun==='sandbox'};
+   if(!sbxTrialNew($('sandboxClass').value||'krieger',setup)){
+    $('sandboxSetupFeedback').textContent='Der Prüflauf konnte nicht gestartet werden.';return;
+   }
+   dialog.close();
+  };
+ }
+ $('sandboxSetupFeedback').textContent='';
+ $('sandboxProfile').value=activeSaveProfile.id;
+ if(!dialog.open)dialog.showModal();
 }
 function sbxTrialSummary(){
  return {level:p.lvl,reserve:GR.res.filter(Boolean).length,waffenreserve:GR.wres.filter(Boolean).length,
@@ -3829,7 +3947,7 @@ function sbxReportExecute(){
  const cases=action==='auto'?sbxAcceptanceCases().filter(x=>x.auto):[c];
  for(const item of cases){
   try{
-   if(!sbxTrialNew())return;
+   if(!(action==='reset'?restartSandboxRun():sbxTrialNew()))return;
    if(action==='reset')continue;
    item.setup?.();
    sbxLog(item.id+' vorbereitet');
@@ -4309,7 +4427,7 @@ function endRun(win,vic,dly,orig){const expedition=expeditionEndCommit;if(!exped
  saveMeta();state='menu';mouse.down=false;paused=false;userPause=false;shake=0;const victory=expedition||orig||dly||win||vic;
  snd(victory?'victory':'death');musStep=0;musNext=AC?AC.currentTime+(victory?1.6:2.4):0;
  $('last').innerHTML=`<h2>${expedition?'🧭 EXPEDITION GESCHAFFT!':orig?'✴ DER URSPRUNG IST GEFALLEN – DU HAST DAS SPIEL BEZWUNGEN ✴':dly?'📅 TAGES-CHALLENGE GESCHAFFT!':win?'🏆 SIEG! DER UNMÖGLICHE IST GEFALLEN 🏆':vic?`👑 SIEGREICH BEENDET – ZYKLUS ${cycle} 👑`:'GESTORBEN'}</h2>${MODES[expedition?'expedition':mode].n} · ${CL.n} · Lv ${p.lvl} · ${kills} Kills · ${questsDone} Quests${cycle>1?` · Zyklus ${cycle}`:''} · ⏱ ${fmtT(time)}${rec}<br><b style="color:#c9f">+${souls} Seelen</b>${tier?` (${TIER[tier].n})`:''}${expedition?'<p>Expeditionsbonus bereits gebucht. Das Set-Teil gehört zu diesem Run.</p>':''}${dTxt}${willTxt}${ex}${slotTxt}${orig===2?'<div style="margin-top:10px;padding:10px;border:2px solid #fff7a0;border-radius:10px;color:#fff7a0"><b>🔓 GEHEIMNIS FREIGESCHALTET</b><br>✴ Neue Klasse: <b>Ewiger</b><br>✴ <b>Funke des Ursprungs</b> – für immer: +10% Schaden, +10% HP, +1 Bann, +25% Start-Ulti</div>':''}<details class="fold"><summary>📊 Statistik: Schaden, Build, Gegner</summary>${runStats()}</details>`;M.tab='play';
- for(const id of['up','pause','sbx'])$(id).style.display='none';sbxTrialExit();sbxOpen=false;renderMenu();$('menu').style.display='flex'}
+ for(const id of['up','pause','sbx'])$(id).style.display='none';sbxOpen=false;renderMenu();$('menu').style.display='flex'}
 function meleeHit(e,mm){if(e.dead)return;hurt(e,D()*W.dmg*(mm||1));if(e.dead)return;
  const pd=S.poison+(W.sp==='burn'?.3:0);if(pd>0&&!immune(e)){e.burn=3;e.burnD=D()*pd}
  if(W.sp==='freeze')e.slowT=2;
@@ -5479,7 +5597,7 @@ function update(dt){egBuild();
   if(p.lvl>(M.clsBest[CL.k]||0)&&mode!=='sandbox'){M.clsBest[CL.k]=p.lvl;if(p.lvl%5===0)saveMeta()}
   if(!sUnl&&unlockS()&&mode!=='bossrush'&&mode!=='endless'){sUnl=true;banner='🥈 SILBER-TRUHEN ENTSIEGELT!';bannerT=3}
   if(!gUnl&&unlockG()&&mode!=='bossrush'&&mode!=='endless'){gUnl=true;banner='🥇 GOLD-TRUHEN ENTSIEGELT!';bannerT=3}}
- const[mx,my]=inp(),ml=Math.hypot(mx,my)||1,psp=spdCap(S.spd)*(p.slowT>0?.5:1)*(mode==='sandbox'?sbxSpd:1)*(HAS('slow')?.8:1);
+ const[mx,my]=inp(),ml=Math.hypot(mx,my)||1,psp=spdCap(S.spd)*(p.slowT>0?.5:1)*(sandboxToolsAllowed()?sbxSpd:1)*(HAS('slow')?.8:1);
  const priorX=p.x,priorY=p.y;
  if(p.dashT>0){p.dashT-=dt;p.x+=p.dx*1000*dt;p.y+=p.dy*1000*dt;if(fxLvl<2)fx.push({type:'ghost',x:p.x,y:p.y,t:.2});
   if(S.dashDmg)for(const e of enemies)if(!e.dead&&!p.dHit.has(e)&&Math.hypot(e.x-p.x,e.y-p.y)<e.r+p.r+10){p.dHit.add(e);dTag='Dash';hurt(e,D()*2*S.dashDmg);dTag='Angriff'}}
@@ -6892,7 +7010,8 @@ let hitStop=0;function HF(){return M.hfeel===2?1.8:1}
 // ===== NEUE FÄHIGKEITEN: Blut, Gift & Fluch, Schatten, Erde, Beschwörung =====
 Object.assign(CATN,{bl:'🩸 Blut',gi:'☠ Gift & Fluch',sh:'🌑 Schatten',er:'🪨 Erde',be:'💀 Beschwörung'});
 Object.assign(SETD,{bl:'+10% Schaden',gi:'Flüche & Wolken +30%',sh:'+10% Schaden',er:'−12% erlittener Schaden',be:'Diener +40% Schaden'});
-const NAB={t:{},mins:[],temp:[],clouds:[],waves:[],spikes:[],trails:[],clone:null,cloneT:0,mark:null};
+function newAbilityRunState(){return {t:{},mins:[],temp:[],clouds:[],waves:[],spikes:[],trails:[],clone:null,cloneT:0,mark:null}}
+let NAB=newAbilityRunState();
 function nEn(x,y,R,ex){let b=null,bd=R;for(const e of enemies){if(e.dead||e.under||e===ex||e.imm)continue;const d=Math.hypot(e.x-x,e.y-y);if(d<bd){bd=d;b=e}}return b}
 function nHit(e,dmg,tag){const o=dTag;dTag=tag;try{hurt(e,dmg)}finally{dTag=o}}
 function nArea(x,y,R,dmg,tag,f){for(const e of enemies){if(e.dead||e.under)continue;if(Math.hypot(e.x-x,e.y-y)<R+e.r){nHit(e,dmg,tag);if(f)f(e)}}}
@@ -7549,7 +7668,7 @@ function gTick(dt){
 }
 function loop(now){requestAnimationFrame(loop);if(syncPortraitGate()){last=now;return}if(window.KSHudEditor?.active){last=now;drawHudPreview();return}try{orbSnd()}catch(_){}try{rrTick(now)}catch(_){}let dt=Math.min(.05,(now-last)/1000);last=now;const rawDt=dt;if(slowT>0){slowT-=dt;dt*=.3}if(hitStop>0){hitStop-=dt;dt*=.1}if(M.hfeel===0)shake=0;
  try{musTick()}catch(e){}
- try{if(saveWriterStatus==='ready'&&state==='play'&&!paused&&!userPause){gTick(rawDt);if(state==='play'&&saveWriterStatus==='ready')update(dt)}}catch(e){if(errN++<5)console.error('update',e)}
+ try{if(gameplayAvailable()&&state==='play'&&!paused&&!userPause){gTick(rawDt);if(state==='play'&&gameplayAvailable())update(dt)}}catch(e){if(errN++<5)console.error('update',e)}
  try{draw()}catch(e){if(errN++<5)console.error('draw',e);try{ctx.restore();ctx.globalAlpha=1;ctx.setLineDash([])}catch(_){}}}
 function decodeKs1Account(primary,backup){
  for(const raw of [primary,backup]){
@@ -7849,7 +7968,7 @@ function ks1ImportReady(){
  return state==='menu'&&!whSpin&&!rsArm&&!window.KSHudEditor?.active&&!sbxTrialProfile&&saveWriterReady();
 }
 async function importSaveCode(text,operation='merge'){
- if(worldTrialAllowed())throw Error('Spielstandimporte sind in isolierten Prüfläufen gesperrt.');
+ if(isolatedRunContext())throw Error('Spielstandimporte sind in isolierten Prüfläufen gesperrt.');
  if(!['merge','restore'].includes(operation))throw Error('Unbekannter Importvorgang.');
  const source=decodeKs1(text),profile=SAVE_PROFILES[source.profile];
  if(profile!==activeSaveProfile)return {profile,operation,mismatch:true};
@@ -8563,7 +8682,7 @@ if(TOUCH){
  function tcTick(){requestAnimationFrame(tcTick);
   const play=state==='play'&&!paused&&!userPause&&!(typeof invOpen!=='undefined'&&invOpen)&&!mobilePortrait()&&!window.KSHudEditor?.active;
   {const zz=Math.min(1,Math.min(innerWidth/1150,innerHeight/540));if(zz!==tcZ){tcZ=zz;document.documentElement.style.setProperty('--ovz',zz);for(const id of ['up','inv','pause','sbx','menu','vicBtn'])try{const el=document.getElementById(id);if(el)el.style.zoom=zz}catch(_){}}}
-  tc.style.display=play?'block':'none';document.getElementById('tcSbx').style.display=mode==='sandbox'?'flex':'none';ix.style.display='none'; /* Update 84: Schließen übernimmt die Menüleiste (#knav) */
+  tc.style.display=play?'block':'none';document.getElementById('tcSbx').style.display=sandboxToolsAllowed()?'flex':'none';ix.style.display='none'; /* Update 84: Schließen übernimmt die Menüleiste (#knav) */
   if(!play){if(tcWasPlay){mouse.down=false;tcStick=[0,0];jid=aid=null;tcAimHeld=false;base.style.display=knob.style.display='none'}tcWasPlay=false;return}tcWasPlay=true;
   let aim=null;if(tcAimHeld)aim=tcAim;else if(tcAuto&&p){let best=null,bd=640*640;for(const e of enemies){if(e.dead||e.under||e.hp<=0||e.ally)continue;const dx=e.x-p.x,dy=e.y-p.y,d=dx*dx+dy*dy;
     const w=e.boss?d*.6:d;if(w<bd){bd=w;best=e}}if(best)aim=Math.atan2(best.y-p.y,best.x-p.x)}
@@ -9844,7 +9963,7 @@ addEventListener('pointerup',e=>{
   if(point.pin){MZ.cx=p.x;MZ.cy=p.y;if(MZ.z<1.5)MZ.z=2.5;mzClampCenter()}
   return
  }
- if(point.pin||mode!=='sandbox'||area!=='world')return;
+ if(point.pin||!sandboxToolsAllowed()||area!=='world')return;
  const[wx,wy]=mzWorld(F,x,y);
  p.x=clamp(wx,40,WORLD-40);p.y=clamp(wy,40,WORLD-40);p.inv=1;reveal(p.x,p.y,1300);
  banner='🌀 Teleportiert!';bannerT=1.5;kmGo(null)
@@ -10019,7 +10138,7 @@ const renderMenuC=renderMenu;renderMenu=function(){renderMenuC();try{const tp=$(
  if(!b){b=document.createElement('div');b.id='whBox';b.className='item';b.style.cssText='display:flex;flex-direction:row;align-items:center;gap:16px;width:min(560px,94vw)!important;max-width:none;margin:6px auto';tp.insertBefore(b,$('startBtn'))}
  b.innerHTML=`<canvas width="200" height="200" style="flex:none"></canvas><div style="text-align:left;flex:1"><b style="font-size:18px;color:#ffd34a">🎡 Glücksrad</b><br><small>Du hast <b>${M.wheelN}</b> Dreh${M.wheelN>1?'s':''}. Drehs bekommst du nach jedem Run (mehr für Endbosse, Sieg und lange Runs).</small><div class="whi" style="margin:6px 0;color:#9f9;font-weight:700"></div></div>`;
  const cvs=b.querySelector('canvas'),info=b.querySelector('.whi');whDraw(cvs);b.querySelector('div').appendChild(mkBtn('🎡 Drehen!',()=>whSpinGo(cvs,info)));
- const al=$('allyshop');if(al&&!$('asynBox')){const d=document.createElement('div');d.id='asynBox';d.className='help';d.style.cssText='width:100%;grid-column:1/-1';d.innerHTML='🤝 <b>Begleiter-Synergien:</b> '+Object.entries(ASYN).map(([c,a])=>`${(CLS.find(x=>x.k===c)||{n:c}).n} + ${ALLY[a[0]].n[0]}: ${a[1]}`).join(' · ');al.parentNode.insertBefore(d,al)}}catch(e){console.error(e)}};
+ }catch(e){console.error(e)}};
 
 // ===== SKINS MIT BEDINGUNG + BONUS =====
 HSKC[0]=500;HSKC[1]=1500;
@@ -10087,7 +10206,7 @@ const EXPW=[['💰 Schatz','Eine Gold-Truhe und ein seltenes Ausrüstungsteil',(
  ['💀 Fluch','Gegner +40% zäher auf dem nächsten Stockwerk – dafür ein mythisches Item',()=>{EXP.cu=1;loot.push({x:p.x+60,y:p.y,g:gRoll(null,LOOT.min.expCurse),exp:time+120})}]];
 function saveExpedition(){return EXP?{id:EXP.id,fl:EXP.fl,el:!!EXP.el,cu:!!EXP.cu,lastW:EXP.lastW,done:!!EXP.done}:null}
 function storedExpeditionClaim(id){
- const claims=readSaveAccount()?.expeditionClaims;
+ const claims=sbxTrialProfile?M.expeditionClaims:readSaveAccount()?.expeditionClaims;
  return claims&&Object.hasOwn(claims,id)?claims[id]:null;
 }
 function setExpeditionClaim(id,claim){
@@ -10096,7 +10215,7 @@ function setExpeditionClaim(id,claim){
 function withExpeditionLock(run,task){
  if(run.busy)return;
  run.busy=true;
- const action=()=>{if(EXP===run&&state==='play'&&saveWriterReady())task(run)};
+ const action=()=>{if(EXP===run&&state==='play'&&(sbxTrialProfile||saveWriterReady()))task(run)};
  const fail=()=>{
   if(EXP!==run||state!=='play')return;
   run.retryAt=time+2;
@@ -10160,7 +10279,7 @@ function settleExpedition(run){
  const saved=slot&&slotInfo(slot);
  const removeSlot=saved?.rewardOffer?.expedition&&expeditionRunId(saved)===run.id?[{key:saveSlotKey(slot),value:null}]:[];
  if(receipt.closed){
-  if(!commitSaveWrites(removeSlot))throw Error('Expeditionsspielstand nicht geschlossen');
+  if(!sbxTrialProfile&&!commitSaveWrites(removeSlot))throw Error('Expeditionsspielstand nicht geschlossen');
   gClr();state='menu';curSlot=0;mouse.down=false;paused=false;userPause=false;
   $('last').innerHTML='<h2>🧭 EXPEDITION GESCHAFFT!</h2><p>Die Abschlussbelohnung wurde bereits gebucht.</p>';
   for(const id of ['up','pause','sbx'])$(id).style.display='none';
@@ -10176,6 +10295,7 @@ function settleExpedition(run){
    throw Error('Expeditionsabschluss nicht gespeichert');
   }
  }
+ if(sbxTrialProfile&&state==='menu')finishIsolatedRun(()=>{});
 }
 function expChoose(choices=EXPW.map((_,i)=>i).sort(()=>runRandom()-.5).slice(0,3)){
  paused=true;mouse.down=false;mouse.r=false;expeditionChoices=choices;
@@ -10383,7 +10503,8 @@ function finishWorldRun(){
  const id=rewardRunId,outcome=worldEndPending;
  if(worldEndBusy||!outcome)return;
  const {win,vic,orig}=outcome;
- if(mode==='sandbox'||sbxTrialProfile){endRunWorld(win,vic,false,orig);return}
+ if(sbxTrialProfile){finishIsolatedRun(()=>endRunWorld(win,vic,false,orig));return}
+ if(mode==='sandbox'){endRunWorld(win,vic,false,orig);return}
  worldEndBusy=true;
  const finish=()=>{
   if(rewardRunId!==id||state!=='play'||!saveWriterReady())return;
@@ -10420,6 +10541,10 @@ function finishWorldRun(){
  withRewardWrite(finish,retry,clear);
 }
 endRun=function(win,vic,dly,orig){
+ if(sbxTrialProfile){
+  if(EXP?.done&&!expeditionEndCommit||EXP&&arena?.wave>=20&&!arena.inWave&&!expeditionEndCommit)return;
+  return finishIsolatedRun(()=>endRunWorld(win,vic,dly,orig));
+ }
  if(!saveWriterReady())return;
  if(state==='play'&&!EXP&&(worldEndPending||win||vic)){
   if(!worldEndPending)worldEndPending={win:!!win,vic:!!vic,orig};
@@ -10730,7 +10855,7 @@ combatHud.querySelector('.hud-menu').onclick=e=>{
  if(t==='sbx'){openSbx();return}
  if(t==='help'){
   hudHelp.querySelector('div').textContent=TOUCH?'Links ziehen: Bewegen. Rechts ziehen: Zielen und angreifen. Die Aktionsknöpfe lösen Dash, Ulti und Himmelszorn aus. Zum Trinken einen Gürtelplatz antippen. Bei Händlern und Portalen erscheint eine Aktion zum Antippen.':
-   'WASD / Pfeile: Bewegen · Maus: Zielen und angreifen · Leertaste: Dash · Q: Ulti · E / R: Himmelszorn · F: Auto-Angriff · G: Interagieren · I: Inventar · Tab: Fähigkeiten · M: Karte · P / Esc: Pause · 1–6 / Umschalt+1–6: Gürtel · V: Effekte · N: Schadenszahlen · L: Ton'+(mode==='sandbox'?' · B: Sandbox':'');
+   'WASD / Pfeile: Bewegen · Maus: Zielen und angreifen · Leertaste: Dash · Q: Ulti · E / R: Himmelszorn · F: Auto-Angriff · G: Interagieren · I: Inventar · Tab: Fähigkeiten · M: Karte · P / Esc: Pause · 1–6 / Umschalt+1–6: Gürtel · V: Effekte · N: Schadenszahlen · L: Ton'+(sandboxToolsAllowed()?' · B: Sandbox':'');
   hudHelp.showModal();paused=true;mouse.down=false;hudPausedForHelp=true;return;
  }
  kmGo(t);
@@ -10980,7 +11105,7 @@ function updateCombatHud(){
  combatHud.querySelector('[data-menu=inv]').disabled=!sample&&!GR;
  combatHud.querySelector('[data-menu=map]').disabled=!sample&&!kmCan('map');
  combatHud.querySelector('[data-menu=help]').hidden=!sample&&!(M.hudHelp??1);
- combatHud.querySelector('[data-menu=sbx]').hidden=!sample&&mode!=='sandbox';
+ combatHud.querySelector('[data-menu=sbx]').hidden=!sample&&!sandboxToolsAllowed();
  renderHudCursor(sample);
 }
 const drawBeforeHud=draw;
@@ -11424,6 +11549,18 @@ body.touch #sbxMobileBug summary{min-height:38px;display:list-item;padding:8px 4
 body.touch #sbxMobileBug label{display:grid;gap:3px;font-size:13px}
 body.touch #sbxMobileBug textarea{width:100%;display:block;box-sizing:border-box;padding:4px;font:16px system-ui;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 body.touch #sbxMobileBug textarea[hidden]{display:none}
+#sandboxSetup{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;
+ margin:auto;padding:16px;border:1px solid var(--ui-line);border-radius:var(--ui-radius);background:var(--ui-surface);color:var(--ui-text)}
+#sandboxSetup::backdrop{background:#090b12da}
+#sandboxSetup h2{margin:0 0 8px;color:var(--ui-gold)}
+#sandboxSetup p{margin:0 0 12px}
+#sandboxSetup .sandbox-setup-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:7px}
+#sandboxSetup label{display:grid;gap:3px;color:var(--ui-muted);font-size:14px}
+#sandboxSetup :is(button,input,select){min-width:0;min-height:44px;padding:4px 8px;border:1px solid #537dab;border-radius:8px;
+ background:#263754;color:var(--ui-text);font:inherit;font-size:16px}
+#sandboxSetup .sandbox-setup-actions{display:flex;flex-wrap:wrap;gap:7px;margin-top:8px}
+#sandboxSetup :focus-visible{outline:2px solid var(--ui-gold)}
+#sandboxSetupFeedback:empty{display:none}
 #pause .portrait-help{display:none}
 @media (max-width:840px){#menu #menuHeader #tabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media (max-width:580px){#menu #classes{grid-template-columns:minmax(0,1fr)}.class-picks{grid-template-columns:repeat(2,minmax(0,1fr))}.class-overview{align-items:flex-start}#menu #t_stat td{padding:2px;font-size:12px}.prK{flex-wrap:wrap}}
@@ -11614,8 +11751,21 @@ function menuAllies(){
  if(!bar.id){bar.id='allyBar';bar.className='subbar2';area.prepend(bar)}
  if(!training.id){training.id='allyTraining';training.className='menu-grid';area.appendChild(training)}
  training.replaceChildren(combat.querySelector('#allyGeneralTraining'));
- for(const [i,a] of Object.values(ALLY).entries()){
+ for(const [i,[key,a]] of Object.entries(ALLY).entries()){
   const card=combat.children[i],row=card?.querySelector('.atr');
+  const recommended=CLS.filter(hero=>ASYN[hero.k]?.[0]===key);
+  if(card&&recommended.length){
+   const note=document.createElement('div');
+   note.className='ally-recommendations';
+   note.setAttribute('aria-label','Klassenempfehlungen');
+   for(const hero of recommended){
+    const line=document.createElement('small');
+    line.style.display='block';
+    line.textContent=hero.n+' · '+ASYN[hero.k][1];
+    note.append(line);
+   }
+   card.insertBefore(note,card.querySelector('button'));
+  }
   if(!row)continue;
   const name=document.createElement('b');name.textContent=a.e+' '+a.n[0];row.prepend(name,document.createElement('br'));row.classList.add('menu-surface');training.appendChild(row);
  }
@@ -11824,10 +11974,7 @@ function prepareWorldTrial(id,seed){
  const testMode=trial.mode||'normal';
  if(!sbxTrialNew('krieger',{mode:testMode,profile:trial.profile,difficulty:trial.difficulty||0,worldSeed:seed})||
     state!=='play'||(EXP?'expedition':mode)!==testMode||!sbxTrialProfile)throw Error('Die isolierte Spielsituation konnte nicht gestartet werden.');
- if(!trial.start){
-  queue=[];
-  if(testMode!=='hardcore')godMode=true;
- }
+ if(!trial.start)queue=[];
  trial.setup?.();
  return trial;
 }
@@ -11851,7 +11998,7 @@ function showTestTrial(){
  panel.className='menu-surface';
  panel.id='worldTrialPanel';
  const title=document.createElement('h2');
- title.textContent=selected?.title||'Isolierte U87-Abnahme';
+ title.textContent=selected?.title||(worldTrialId==='sandbox'?'Sandbox und Realtest':'Isolierte U87-Abnahme');
  const guide=document.createElement('p');
  guide.textContent=selected?.guide||'Wähle eine vorbereitete Spielsituation.';
  const isolation=document.createElement('p');
@@ -11869,6 +12016,7 @@ function showTestTrial(){
   start.id='worldTrialStart';
   panel.append(start,feedback);
  }
+ if(worldTrialId==='sandbox')panel.append(mkBtn('Sandbox oder Realtest einrichten',openSandboxSetup));
  const links=document.createElement('details');
  links.open=!selected;
  const heading=document.createElement('summary');
@@ -11882,16 +12030,20 @@ function showTestTrial(){
   const query=new URLSearchParams({abnahme:trial.id,seed:String(trial.seed)});
   addLink('?'+query,trial.title);
  }
+ addLink('?abnahme=sandbox','Sandbox oder Realtest einrichten');
  addLink('./','Zum regulären TEST-Spiel');
  links.append(heading,list);panel.append(links);
  $('t_play').prepend(panel);
  $('startBtn').hidden=true;
 }
 renderMenu();
+const sandboxSetupOpen=mkBtn('Sandbox oder Realtest',openSandboxSetup);
+sandboxSetupOpen.id='sandboxSetupOpen';
+$('startBtn').after(sandboxSetupOpen);
 showTestTrial();
 initVersionInfo();
 if(window.KSHudEditor){
- KSHudEditor.init({allowOpen:()=>!blockPortraitEntry('den HUD-Editor zu öffnen'),suspended:()=>!!portraitDialog?.open,enter:enterHudEditor,leave:leaveHudEditor,canSave:saveWriterReady,recover:()=>kmGo('opt')});
+ KSHudEditor.init({allowOpen:()=>!blockPortraitEntry('den HUD-Editor zu öffnen'),suspended:()=>!!portraitDialog?.open,enter:enterHudEditor,leave:leaveHudEditor,canSave:saveWriterReady,isolated:isolatedRunContext,recover:()=>kmGo('opt')});
  if(location.hash==='#hud-editor-review')KSHudEditor.open(undefined,{readOnly:true});
 }
 </script>
