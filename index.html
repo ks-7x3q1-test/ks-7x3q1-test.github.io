@@ -205,7 +205,7 @@ body.touch .hud-clock-frame>.ks-test-inline{margin-inline-start:0}
  <nav id="sbxNav" aria-label="Sandbox-Kategorien"></nav>
  <nav id="sbxGearNav" aria-label="Ausrüstungskategorien" hidden></nav>
  <section id="sbxMobileTools" hidden>
-  <button type="button" id="sbxMobileReset">Sandbox neu starten</button>
+  <button type="button" id="sbxMobileReset">Testzustand zurücksetzen</button>
   <div id="sbxMobileResetConfirm" hidden>
    <span>Den aktuellen Sandbox-Lauf verwerfen?</span>
    <button type="button" id="sbxMobileResetApply">Neu starten</button>
@@ -407,10 +407,10 @@ if(!(location.origin==="https://ks-7x3q1-test.github.io"||(location.protocol==='
 }
 // Versionsdaten für die ausgelieferte HTML.
 const GAME_VERSION='10.04', UPDATE_NUMBER=87;
-const SAVE_HANDOFF_VERSION=3;
+const SAVE_HANDOFF_VERSION=4;
 let workerVersion='Kein aktiver Service Worker', workerWaiting=false;
 function renderVersionInfo(){
- const info=`TEST · v${GAME_VERSION} · U87 Hotfix · Update ${UPDATE_NUMBER} · ${workerVersion}`;
+ const info=`TEST · v${GAME_VERSION} · U87 Erweiterung · Update ${UPDATE_NUMBER} · ${workerVersion}`;
  document.getElementById('menuVersion').textContent=info;
  for(const el of document.querySelectorAll('.optionsVersion')){
   el.textContent=`${info} · Browser: ${navigator.onLine?'Online':'Offline'}${workerWaiting?' · Update wartet':''}`;
@@ -457,6 +457,9 @@ const worldTrialId=new URLSearchParams(location.search).get('abnahme');
 function worldTrialAllowed(){return worldTrialId!==null}
 function isolatedRunContext(){return worldTrialAllowed()||!!sbxTrialProfile}
 function sandboxToolsAllowed(){return !!sbxTrialProfile?.tools}
+const sandboxOverride=key=>sandboxToolsAllowed()&&sbxTrialProfile.overrides?.[key]===true;
+function sandboxPassagesOpen(){return sandboxOverride('passages')}
+const sandboxMapOpen=()=>sandboxOverride('map');
 function gameplayAvailable(){return !!sbxTrialProfile||saveWriterStatus==='ready'}
 let worldTrialSeed=null;
 if(worldTrialId!==null)window.KSHudEditor=undefined;
@@ -498,7 +501,8 @@ function zoneAt(x,y){if(standardWorld&&x>=0&&y>=0&&x<WORLD&&y<WORLD)return stand
 // ===== WELT =====
 const CELL=200,GC=WORLD/CELL,grid=Array.from({length:GC*GC},()=>[]);
 let standardWorld=null,standardTerrain=null,worldSeedRandom=null,worldPortalSequence=0,standardWorldSeed=null;
-const WORLD_GENERATION=1,WORLD_GRID=48,WORLD_STEP=WORLD/WORLD_GRID,WORLD_FALLBACK=6;
+const WORLD_GENERATION=2,WORLD_LEGACY_GENERATION=1,WORLD_GRID=48,WORLD_STEP=WORLD/WORLD_GRID,WORLD_FALLBACK=6;
+let standardProgress=null,worldOpenMask=1;
 const worldCell=(x,y)=>Math.floor(x/WORLD_STEP)+Math.floor(y/WORLD_STEP)*WORLD_GRID;
 const worldCellPoint=i=>({x:(i%WORLD_GRID+.5)*WORLD_STEP,y:(Math.floor(i/WORLD_GRID)+.5)*WORLD_STEP});
 const worldTerrainCache=new WeakMap();
@@ -517,7 +521,7 @@ function worldWalk(zones,start,zone){
  }
  return {visited,order};
 }
-function generateStandardWorld(seed,variant){
+function generateStandardWorld(seed,variant,version=WORLD_GENERATION){
  const random=mulberry32((seed+Math.imul(variant,0x9e3779b9))>>>0);
  const fallback=variant===WORLD_FALLBACK,angle=fallback?0:Math.floor(random()*4)*TAU/4;
  const arcs=[[0,0],[3400,0],[4600,-3400],[1200,-6200],[-2600,-5300],[-5100,-1900],[-3900,2900]];
@@ -538,13 +542,13 @@ function generateStandardWorld(seed,variant){
    if(distance<best){best=distance;zones[i]=z}
   }
  }
- const links=[],cells=[];
+ const links=[],cells=[],parents=[];
  for(let z=0;z<regions.length;z++){
   const hub=worldCell(regions[z].x,regions[z].y);
   if(zones[hub]!==z)return null;
   const {order,visited}=worldWalk(zones,hub,z);
   if(order.length<12||zones.some((zone,i)=>zone===z&&visited[i]<0))return null;
-  cells.push(order);
+  cells.push(order);parents.push(visited);
   terrain[hub]=1;
   if(!z)continue;
   let best=Infinity,from=-1,to=-1;
@@ -560,6 +564,28 @@ function generateStandardWorld(seed,variant){
   for(let i=from;terrain[i]!==1;i=first[i])terrain[i]=1;
   for(let i=to;terrain[i]!==1;i=visited[i])terrain[i]=1;
  }
+ let progression=null;
+ if(version===2){
+  const addAlternative=(to,fromChoices)=>{
+   let best=Infinity,from=-1,dest=-1;
+   for(const i of cells[to])for(const n of worldNeighbors(i)){
+    if(!fromChoices.includes(zones[n]))continue;
+    const point=worldCellPoint(i),source=regions[zones[n]],target=regions[to];
+    const distance=Math.hypot(point.x-source.x,point.y-source.y)+Math.hypot(point.x-target.x,point.y-target.y);
+    if(distance<best){best=distance;from=n;dest=i}
+   }
+   if(from<0)return false;
+   const z=zones[from],a=worldCellPoint(from),b=worldCellPoint(dest);
+   links.push({id:'zugang-'+z+'-'+to,from:z,to,x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+   for(let i=from;terrain[i]!==1;i=parents[z][i])terrain[i]=1;
+   for(let i=dest;terrain[i]!==1;i=parents[to][i])terrain[i]=1;
+   return true;
+  };
+  if(!addAlternative(2,[0])||!addAlternative(5,[0,1,2,3]))return null;
+  if((seed>>>1)&1)addAlternative(4,[0,1,2]);
+  const guardianZone=seed&1?2:1;
+  progression={guardianZone,dungeonZone:3-guardianZone};
+ }
  for(let i=0;i<terrain.length;i++){
   if(terrain[i]||worldNeighbors(i).some(n=>terrain[n]===1))continue;
   const {x,y}=worldCellPoint(i),band=Math.sin(y/2400+phase)*1300+C+(x-C)*.35;
@@ -567,12 +593,12 @@ function generateStandardWorld(seed,variant){
   else if(zones[i]===1||zones[i]===3)terrain[i]=3;
   else if(zones[i]>=4)terrain[i]=4;
  }
- return {seed,version:WORLD_GENERATION,variant,size:WORLD_GRID,step:WORLD_STEP,zones,regions,links,terrain,cells};
+ return {seed,version,variant,size:WORLD_GRID,step:WORLD_STEP,zones,regions,links,terrain,cells,progression};
 }
 function selectStandardWorld(seed){
  for(let variant=0;variant<=WORLD_FALLBACK;variant++){
   const candidate=generateStandardWorld(seed,variant);
-  if(candidate&&validateWorldTerrain(candidate,buildStandardTerrain(candidate)))return candidate;
+  if(candidate&&validateWorldProgression(candidate)&&validateWorldTerrain(candidate,buildStandardTerrain(candidate)))return candidate;
  }
  throw Error('Ersatzwelt konnte nicht erzeugt werden.');
 }
@@ -623,18 +649,56 @@ function validateWorldTerrain(world,terrain){
  }
  return true;
 }
+function worldProgressMask(level,progress,artifacts,forged){
+ if(level<5)return 1;
+ let mask=7;
+ if(progress.guardian||progress.dungeon)mask|=1<<3;
+ if(artifacts[0]&&progress.guardian)mask|=1<<4;
+ if(artifacts[0]&&progress.dungeon)mask|=1<<5;
+ if(forged&&artifacts.every(Boolean)&&(mask&63)===63)mask|=1<<6;
+ return mask;
+}
+function validateWorldProgression(world){
+ if(!world.progression)return true;
+ const {guardianZone,dungeonZone}=world.progression;
+ if(![1,2].includes(guardianZone)||dungeonZone!==3-guardianZone)return false;
+ for(const mask of [1,7,15,31,47,63,127]){
+  let discovered=1;
+  for(let i=0;i<world.regions.length;i++){
+   for(const {from,to} of world.links){
+    const edge=(1<<from)|(1<<to);
+    if((mask&edge)===edge&&(discovered&edge))discovered|=edge;
+   }
+  }
+  if(discovered!==mask)return false;
+ }
+ return true;
+}
+function worldZoneOpen(zone){
+ if(!gatesOn())return true;
+ return standardWorld?.progression?!!(worldOpenMask&(1<<zone)):zone<=gMax;
+}
+function worldGateHint(zone){
+ if(!standardWorld?.progression)return GATES[zone]?.d||'';
+ const {guardianZone,dungeonZone}=standardWorld.progression;
+ if(zone<=2)return 'Erreiche Level 5';
+ if(zone===3)return 'Besiege den Gebietswächter oder schließe den Wegdungeon ab';
+ if(zone===4)return 'Bezwinge den Wächter in '+ZN[guardianZone]+' und finde das erste Artefakt';
+ if(zone===5)return 'Schließe den Wegdungeon in '+ZN[dungeonZone]+' ab und finde das erste Artefakt';
+ return 'Sammle alle drei Artefakte und schmiede den Götterbrecher';
+}
 function worldAllowed(x,y,margin=0){
  if(!gatesOn()||gMax>=6)return true;
  if(!standardWorld)return Math.hypot(x-C,y-C)<=ZR[gMax]-margin;
  if(!Number.isFinite(x)||!Number.isFinite(y))return false;
- return zoneAt(x,y)<=gMax&&zoneAt(x-margin,y)<=gMax&&zoneAt(x+margin,y)<=gMax&&
-  zoneAt(x,y-margin)<=gMax&&zoneAt(x,y+margin)<=gMax;
+ return worldZoneOpen(zoneAt(x,y))&&worldZoneOpen(zoneAt(x-margin,y))&&worldZoneOpen(zoneAt(x+margin,y))&&
+  worldZoneOpen(zoneAt(x,y-margin))&&worldZoneOpen(zoneAt(x,y+margin));
 }
 function standardOpenPoint(x,y,pad){
  x=clamp(x,pad,WORLD-pad-1);y=clamp(y,pad,WORLD-pad-1);
  if(worldAllowed(x,y,pad)&&clear(x,y,pad))return {x,y};
  let best=Infinity,point={x:C,y:C};
- for(let z=0;z<=gMax;z++)for(const i of standardWorld.cells[z]){
+ for(let z=0;z<standardWorld.cells.length;z++)if(worldZoneOpen(z))for(const i of standardWorld.cells[z]){
   const candidate=worldCellPoint(i),distance=(candidate.x-x)**2+(candidate.y-y)**2;
   if(distance<best&&worldAllowed(candidate.x,candidate.y,pad)&&clear(candidate.x,candidate.y,pad)){
    point=candidate;best=distance;
@@ -644,18 +708,20 @@ function standardOpenPoint(x,y,pad){
 }
 let lastValidatedWorld=null;
 function readWorldModel(info,mode){
- if(!info||!['normal','hardcore'].includes(mode)||info.version!==WORLD_GENERATION||
+ if(!info||!['normal','hardcore'].includes(mode)||![WORLD_GENERATION,WORLD_LEGACY_GENERATION].includes(info.version)||
    !saveInt(info.seed,0,0xffffffff)||!saveInt(info.variant,0,WORLD_FALLBACK)||!saveInt(info.portalSequence,0))return null;
  const cached=lastValidatedWorld;
- if(cached?.seed===info.seed&&cached.variant===info.variant)return cached;
- const candidate=generateStandardWorld(info.seed,info.variant);
- return lastValidatedWorld=candidate&&validateWorldTerrain(candidate,buildStandardTerrain(candidate))?candidate:null;
+ if(cached?.seed===info.seed&&cached.variant===info.variant&&cached.version===info.version)return cached;
+ const candidate=generateStandardWorld(info.seed,info.variant,info.version);
+ return lastValidatedWorld=candidate&&validateWorldProgression(candidate)&&validateWorldTerrain(candidate,buildStandardTerrain(candidate))?candidate:null;
 }
 function prepareWorld(md,save){
  const enabled=playRule('generatedWorld',md);
  standardWorld=enabled?(save?(save.world?readWorldModel(save.world,md):null):
   selectStandardWorld(standardWorldSeed??crypto.getRandomValues(new Uint32Array(1))[0])):null;
  standardTerrain=standardWorld?buildStandardTerrain(standardWorld):null;
+ standardProgress=standardWorld?.progression?{guardian:save?.world?.progress?.guardian===true,dungeon:save?.world?.progress?.dungeon===true}:null;
+ worldOpenMask=1;
  if(standardWorld)lastValidatedWorld=standardWorld;
  worldPortalSequence=0;
  positionWorldRealms();
@@ -1375,7 +1441,7 @@ function renderMenu(){$('souls').textContent=`👻 ${fmt(M.souls)} Seelen`;
  const currentTier=selectedDifficulty(M.mode);
  $('runInfo').innerHTML=ctrHTML()+((M.skulls||[]).length?`<br>💀 <b>Totenköpfe aktiv: ${M.skulls.map(k=>(SKULLS.find(x=>x.k===k)||{n:k}).n).join(', ')}</b>`:'')+(M.stars?`<br>⭐ Prestige: ${M.stars} Stern${M.stars>1?'e':''}`:'')+`<br>🎒 <b>Fähigkeiten-Slots: ${4+mlv('e_slot')}/7</b> + Joker ${jokersMeta()}/3 <small>(Slots im Shop unter Elite · Joker: ✴ Ursprung besiegen · einen Rekord auf ☠ Elite · eine Klasse auf Meisterschaft 10)</small><br>`+`Modus: <b>${MODES[M.mode].n}</b>${currentTier?` · <b>${TIER[currentTier].n}</b>`:''} · Klasse: <b style="color:${cl0.col}">${cl0.n}</b>`+
   (M.will?`<br>🕯 <b>Wille der Gefallenen ×${M.will}</b>: +${M.will*2}% Schaden, +${M.will*3}% HP, +${M.will*2}% XP (nur Normal/Hardcore, verfällt nach DAS ENDE)`:'')+
-  (M.allyStart&&M.allyOwn[M.allyStart]?`<br>🐾 Start-Begleiter: ${ALLY[M.allyStart].n[0]} (Lv ${1+3*mlv('allyTrain')})`:'')+(bstMile()?`<br>📖 Bestiarium: ${bstMile()} Seiten`:'')+(cs.length?`<br>🧪 Nächster Run: ${cs.map(([k,v])=>`${CONS.find(c=>c.k===k).n}${v>1?' ×'+v:''}`).join(', ')}`:'');
+  (M.allyStart&&Object.hasOwn(ALLY,M.allyStart)&&M.allyOwn[M.allyStart]?`<br>🐾 Start-Begleiter: ${ALLY[M.allyStart].n[0]} (Lv ${1+3*mlv('allyTrain')})`:'')+(bstMile()?`<br>📖 Bestiarium: ${bstMile()} Seiten`:'')+(cs.length?`<br>🧪 Nächster Run: ${cs.map(([k,v])=>`${CONS.find(c=>c.k===k).n}${v>1?' ×'+v:''}`).join(', ')}`:'');
  const sl=$('slots');sl.innerHTML='';
  for(let i=1;i<=4;i++){const d=slotInfo(i),div=document.createElement('div');div.className='item';const sn=i===4?'🔄 Auto-Slot':'Slot '+i;
   if(d&&MODES[d.mode]){const c=CLS.find(c=>c.k===d.cls)||CLS[0];
@@ -1639,37 +1705,102 @@ const ALLY={
  irrlicht:{n:['Irrlicht','Flammengeist','Phönixgeist'],col:['#fd6','#f90','#f40'],kind:'ranged',dmg:1,cd:.7,range:400,spd:1.35,d:'Schießt zielsuchende Feuerbolzen. Ab Stufe 3 drei auf einmal.',e:'🔥'},
  golem:{n:['Steingolem','Eisengolem','Titanengolem'],col:['#998','#8ab','#fc6'],kind:'slam',dmg:2.6,cd:1.5,range:110,spd:1.05,d:'Langsam, schlägt alles im Umkreis. Schlag wird mit jeder Stufe größer.',e:'🗿'},
  fee:{n:['Fee','Lichtfee','Feenkönigin'],col:['#f9f','#fcf','#fff'],kind:'heal',dmg:.6,cd:.9,range:340,spd:1.45,d:'Heilt dich alle 3 s (1/2/3% Max-HP) und zaubert leichte Lichtbolzen.',e:'🧚'},
- drache:{n:['Drachenjunges','Drake','Uralter Drache'],col:['#c33','#e52','#fd3'],kind:'breath',dmg:.45,cd:.12,range:210,spd:1.45,d:'Selten! Feueratem im Kegel, wird riesig.',e:'🐉'}};
-const AEVO=[1,2.3,5.5],ASZ=[10,13,18],ALLYC={untot:600,wolf:900,irrlicht:1200,golem:1500,fee:2000,drache:8000};
+ drache:{n:['Drachenjunges','Drake','Uralter Drache'],col:['#c33','#e52','#fd3'],kind:'breath',dmg:.45,cd:.12,range:210,spd:1.45,d:'Selten! Feueratem im Kegel, wird riesig.',e:'🐉'},
+ blutbestie:{n:['Blutbestie','Rotklaue','Herzreißer'],col:['#e36d82','#f28295','#ff9d9a'],kind:'rend',dmg:1.05,cd:.65,range:44,spd:1.4,e:'🦴',d:'Markiert Feinde durch Blutung. Blutungsstärke profitiert von deinem Blutungsbonus.',stages:['Blutende Klauentreffer','Blutung springt auf einen nahen Feind über','Klauen erreichen zwei zusätzliche Feinde']},
+ sturmfalke:{n:['Sturmfalke','Gewitterfalke','Donnerschwinge'],col:['#75afff','#6ecfe9','#d5edff'],kind:'shock',dmg:.65,cd:1.25,range:360,spd:1.55,e:'🦅',d:'Trifft aus der Distanz mit überspringendem Blitz. Blitzschaden profitiert von deiner Krit-Chance.',stages:['Blitz springt einmal über','Ein zusätzlicher Blitzsprung','Blitze verlangsamen Gegner']},
+ blutgeist:{n:['Blutgeist','Aderwacht','Herzhüter'],col:['#c090f0','#d3a9f3','#ebc3f5'],kind:'siphon',dmg:.5,cd:1.45,range:300,spd:1.3,e:'👻',d:'Entzieht einem Gegner Leben und heilt dich dabei. Lebensraub verstärkt die Heilung.',stages:['Lebensentzug heilt dich','Stärkere Heilung','Blutende Ziele erleiden zusätzlichen Schaden']}};
+const AEVO=[1,2.3,5.5],ASZ=[10,13,18],ALLYC={untot:600,wolf:900,irrlicht:1200,golem:1500,fee:2000,drache:8000,blutbestie:1700,sturmfalke:1800,blutgeist:2100};
+const ALLY_SPECIALIZATIONS={
+ blutbestie:[{id:'klaue',label:'Tiefe Wunde',description:'Verstärkt Blutungen der Blutbestie.'},{id:'wucht',label:'Wilde Hatz',description:'Erfasst einen zusätzlichen Feind.'}],
+ sturmfalke:[{id:'kette',label:'Gewitterfront',description:'Der Blitz springt ein weiteres Mal.'},{id:'bindung',label:'Sturmbindung',description:'Blitze verlangsamen ab Stufe 2 und länger.'}],
+ blutgeist:[{id:'quell',label:'Rote Quelle',description:'Lebensentzug heilt stärker.'},{id:'siegel',label:'Blutsiegel',description:'Das getroffene Ziel wird kurz verlangsamt.'}]
+};
 let ally=null,allyHit=false;
 const allyStage=a=>a.lvl>=25?2:a.lvl>=10?1:0,ANAME=a=>ALLY[a.t].n[allyStage(a)],anext=l=>Math.floor(12*Math.pow(l,1.35));
-function randAlly(rare){const w=[['untot',20],['wolf',20],['irrlicht',18],['golem',15],['fee',15],['drache',rare?10:3]];let t=w.reduce((a,b)=>a+b[1],0)*runRandom();for(const x of w){t-=x[1];if(t<=0)return x[0]}return 'wolf'}
-function takeAlly(t,lvl,quiet){const old=ally;ally={t,lvl:Math.min(40,lvl||1),xp:0,x:p.x+40,y:p.y,cd:0,ht:3,bt:0};
- if(!quiet){banner=old?`🐾 ${ANAME(old)} zieht weiter – ${ANAME(ally)} (Lv ${ally.lvl}) begleitet dich!`:`🐾 ${ANAME(ally)} (Lv ${ally.lvl}) begleitet dich!`;bannerT=3.5;snd('evo')}}
+function allySpecializations(companion){return activeSaveProfile.id==='standard'&&companion?.lvl>=10?ALLY_SPECIALIZATIONS[companion.t]||[]:[]}
+function chooseAllySpecialization(id){
+ if(state!=='play'||!ally||ally.spec||!allySpecializations(ally).some(option=>option.id===id))return false;
+ ally.spec=id;return true;
+}
+function randAlly(rare){const w=[['untot',20],['wolf',20],['irrlicht',18],['golem',15],['fee',15],['drache',rare?10:3],['blutbestie',8],['sturmfalke',8],['blutgeist',8]];let t=w.reduce((a,b)=>a+b[1],0)*runRandom();for(const x of w){t-=x[1];if(t<=0)return x[0]}return 'wolf'}
+function takeAlly(t,lvl,quiet){if(!Object.hasOwn(ALLY,t))return false;const old=ally;ally={t,lvl:Math.min(40,lvl||1),xp:0,x:p.x+40,y:p.y,cd:0,ht:3,bt:0};
+ if(!quiet){banner=old?`🐾 ${ANAME(old)} zieht weiter – ${ANAME(ally)} (Lv ${ally.lvl}) begleitet dich!`:`🐾 ${ANAME(ally)} (Lv ${ally.lvl}) begleitet dich!`;bannerT=3.5;snd('evo')}return true}
 function allyXP(v){const a=ally;if(!a||a.lvl>=40)return;a.xp+=v;while(a.lvl<40&&a.xp>=anext(a.lvl)){a.xp-=anext(a.lvl);const s0=allyStage(a);a.lvl++;
  if(allyStage(a)>s0){banner=`✨ EVOLUTION! ${ALLY[a.t].n[s0]} → ${ANAME(a)}`;bannerT=4;fx.push({type:'nova',t:.5,col:'120,255,255'});snd('evo')}}}
 function allyAddLvl(n){if(!ally)return;for(let i=0;i<n&&ally.lvl<40;i++)allyXP(anext(ally.lvl)-ally.xp)}
 const allyDmg=()=>{const a=ally;return D()*ALLY[a.t].dmg*AEVO[allyStage(a)]*(1+a.lvl*.06)*S.allyDmg};
+function allySpecialAttack(a,target,definition,stage,distance){
+ const kind=definition.kind;
+ if(!['rend','shock','siphon'].includes(kind))return false;
+ if(distance>definition.range+(kind==='rend'?target.r:0))return true;
+ const damage=allyDmg();
+ if(kind==='rend'){
+  const bleed=(enemy)=>{
+   if(enemy.dead||immune(enemy))return;
+   const strength=damage*(.19+Math.min(.2,S.bleed||0))*(a.spec==='klaue'?1.3:1);
+   enemy.bleedD=Math.max(enemy.bleedD||0,strength);enemy.bleedT=Math.max(enemy.bleedT||0,3);
+  };
+  hurt(target,damage);bleed(target);
+  let extra=stage+(a.spec==='wucht'?1:0);
+  for(const enemy of enemies){if(extra===0)break;if(enemy===target||enemy.dead||Math.hypot(enemy.x-target.x,enemy.y-target.y)>110)continue;bleed(enemy);extra--}
+  if(fx.length<FXCAP[fxLvl])fx.push({type:'nova',x:target.x,y:target.y,t:.17,T:.2,r:38,col:'235,88,122'});
+ }else if(kind==='shock'){
+  chain(target,a.x,a.y,2+(stage>0?1:0)+(a.spec==='kette'?1:0),damage*(1+Math.min(.75,S.crit)*.25));
+  if(!target.dead&&!immune(target)&&(stage===2||a.spec==='bindung'))target.slowT=Math.max(target.slowT||0,a.spec==='bindung'?1.7:1);
+ }else{
+  hurt(target,damage*(stage===2&&target.bleedT>0?1.35:1));
+  if(a.spec==='siegel'&&!target.dead&&!immune(target))target.slowT=Math.max(target.slowT||0,1.3);
+  const heal=p.maxHp*(.008+stage*.003+Math.min(.006,(S.ls||0)*.05))*(a.spec==='quell'?1.3:1);
+  if(p.hp<p.maxHp){p.hp=Math.min(p.maxHp,p.hp+heal);vfxT('heal',.4,p.x,p.y,.85,{e:p,dy:p.r*.6})}
+ }
+ a.cd=definition.cd*S.allyCd;
+ return true;
+}
 function allyUpdate(dt){const a=ally;if(!a)return;const T=ALLY[a.t],st=allyStage(a),sp=spdCap(S.spd)*T.spd;a.cd-=dt;a.bt-=dt;
  if(Math.hypot(a.x-p.x,a.y-p.y)>900){a.x=p.x+30;a.y=p.y}
  let t=null,bd=1e9;for(const e of enemies){if(e.dead||(e.mimic&&!e.awake)||immune(e))continue;const dp=Math.hypot(e.x-p.x,e.y-p.y);if(dp>480)continue;const d=Math.hypot(e.x-a.x,e.y-a.y);if(d<bd){bd=d;t=e}}
- const close=T.kind==='melee'||T.kind==='slam'||T.kind==='breath';
+ const close=T.kind==='melee'||T.kind==='slam'||T.kind==='breath'||T.kind==='rend';
  let gx=p.x-Math.cos(p.ang)*55,gy=p.y-Math.sin(p.ang)*55;
  if(t&&close){const rr=T.kind==='breath'?T.range*.7:T.kind==='slam'?T.range*.5:T.range*.6;const d=bd||1;if(d>rr+t.r){gx=t.x;gy=t.y}else{gx=a.x;gy=a.y}}
  const dx=gx-a.x,dy=gy-a.y,dd=Math.hypot(dx,dy);if(dd>6){const v=Math.min(dd,sp*dt*(dd>200?1.6:1));a.x+=dx/dd*v;a.y+=dy/dd*v}
  if(area==='world'){a.x=clamp(a.x,20,WORLD-20);a.y=clamp(a.y,20,WORLD-20)}else arenaClamp(a.r?a:Object.assign(a,{r:10}));
  if(T.kind==='heal'){a.ht-=dt;if(a.ht<=0){a.ht=3;const h=p.maxHp*(.01+.01*st);if(p.hp<p.maxHp){p.hp=Math.min(p.maxHp,p.hp+h);txt(p.x,p.y-30,'+'+fmt(h),'#f9f',14)}}}
  if(!t||a.cd>0)return;allyHit=true;
+ try{if(allySpecialAttack(a,t,T,st,bd))return;
  if(T.kind==='melee'&&bd<=T.range+t.r){hurt(t,allyDmg());a.cd=T.cd*S.allyCd;if(st===2){if(a.t==='untot')explode(t.x,t.y,90,allyDmg()*.6);else chain(t,a.x,a.y,4,allyDmg()*.6)}}
  else if((T.kind==='ranged'||T.kind==='heal')&&bd<=T.range){const n=T.kind==='ranged'&&st===2?3:1,aa=Math.atan2(t.y-a.y,t.x-a.x);
   for(let i=0;i<n;i++){const b=aa+(i-(n-1)/2)*.25;projs.push({x:a.x,y:a.y,vx:Math.cos(b)*560,vy:Math.sin(b)*560,t:1.2,pierce:1+st,hit:new Set(),rad:8,dm:T.dmg*AEVO[st]*(1+a.lvl*.06)*S.allyDmg,kind:'orb',col:T.col[st],home:1,ally:1})}a.cd=T.cd*S.allyCd}
  else if(T.kind==='slam'&&bd<=T.range*(1+st*.5)+t.r){const R=T.range*(1+st*.5);for(const e of enemies)if(!e.dead&&Math.hypot(e.x-a.x,e.y-a.y)<R+e.r)hurt(e,allyDmg());if(fx.length<FXCAP[fxLvl])fx.push({type:'boom',x:a.x,y:a.y,t:.3,r:R});a.cd=T.cd*S.allyCd;shake=Math.max(shake,.08)}
  else if(T.kind==='breath'&&bd<=T.range*(1+st*.5)){const R=T.range*(1+st*.5),aa=Math.atan2(t.y-a.y,t.x-a.x);a.ba=aa;a.bt=.25;
   for(const e of enemies){if(e.dead)continue;const d=Math.hypot(e.x-a.x,e.y-a.y);if(d>R+e.r)continue;let df=Math.atan2(e.y-a.y,e.x-a.x)-aa;df=Math.atan2(Math.sin(df),Math.cos(df));if(Math.abs(df)<.5)hurt(e,allyDmg())}a.cd=T.cd*S.allyCd}
- allyHit=false}
+ }finally{allyHit=false}}
+function drawAllyShape(canvas,key,x,y,r,color,stage){
+ canvas.save();canvas.translate(x,y);canvas.scale(r,r);
+ const path=(points,fill)=>{canvas.beginPath();for(const [i,[px,py]] of points.entries())i?canvas.lineTo(px,py):canvas.moveTo(px,py);canvas.closePath();canvas.fillStyle=fill;canvas.fill()};
+ const dot=(px,py,rx,ry,fill)=>{canvas.beginPath();canvas.ellipse(px,py,rx,ry,0,0,TAU);canvas.fillStyle=fill;canvas.fill()};
+ if(key==='sturmfalke'){
+  path([[-1.85,-.56],[-.4,-.14],[0,-.7],[.4,-.14],[1.85,-.56],[.68,.37],[.24,.33],[0,1.05],[-.24,.33],[-.68,.37]],color);
+  path([[.11,-.62],[.68,-.43],[.16,-.21]],'#fbe5a0');
+ }else if(key==='blutgeist'){
+  path([[-.95,.35],[-.62,-.52],[0,-1.05],[.62,-.52],[.95,.35],[.6,.93],[.26,.55],[-.55,1.12]],color);
+  dot(-.24,-.26,.12,.17,'#321a4b');dot(.24,-.26,.12,.17,'#321a4b');dot(0,.35,.2,.3,'#ec678e');
+ }else if(key==='blutbestie'){
+  path([[-1.2,-.25],[-1.15,-1.12],[-.36,-.65],[.38,-.65],[1.23,-1.12],[1.14,-.2],[1.03,.82],[.52,.62],[.22,1.02],[-.65,.85]],color);
+  path([[-.62,.21],[-.39,.75],[-.26,.2]],'#fff4dc');path([[.18,.2],[.39,.74],[.52,.24]],'#fff4dc');
+  dot(-.4,-.24,.14,.12,'#621631');dot(.4,-.24,.14,.12,'#621631');
+ }else{
+  if(['wolf','drache','katze','hund','fuchs','eule'].includes(key))path([[-1,-1],[-.34,-.67],[.34,-.67],[1,-1],[.9,.45],[-.9,.45]],color);
+  if(key==='golem')path([[-.9,-1],[.9,-1],[1,.77],[-1,.77]],color);else dot(0,0,.9,.72,color);
+  if(key==='irrlicht')dot(0,0,.43,.43,'#fff');else{dot(-.32,-.16,.13,.14,'#291c28');dot(.32,-.16,.13,.14,'#291c28')}
+  if(key==='fee'||key==='drache'){dot(-1,-.12,.52,.34,color);dot(1,-.12,.52,.34,color)}
+ }
+ if(stage){dot(0,-1.15,.17,.17,stage===2?'#ffdda0':'#efe2ff');if(stage===2){dot(-.43,-1,.1,.1,'#ffdda0');dot(.43,-1,.1,.1,'#ffdda0')}}
+ canvas.restore();
+}
 function drawAlly(x,y){const a=ally,T=ALLY[a.t],st=allyStage(a),r=ASZ[st],c=T.col[st];
  if(a.bt>0&&a.ba!=null){const R=T.range*(1+st*.5);ctx.fillStyle=`rgba(255,${120+st*40},0,.35)`;ctx.beginPath();ctx.moveTo(x,y);ctx.arc(x,y,R,a.ba-.5,a.ba+.5);ctx.closePath();ctx.fill()}
  if(st)circle(x,y,r*1.9+Math.sin(time*4)*2,st===2?c+'44':c+'26');
+ if(T.stages){drawAllyShape(ctx,a.t,x,y,r,c,st);ctx.fillStyle='#cff';ctx.font='bold 10px system-ui';ctx.textAlign='center';ctx.fillText(`${ANAME(a)} ${a.lvl}`,x,y-r-9);return}
  if(a.t==='irrlicht'){circle(x,y,r*1.4+Math.sin(time*12)*2,c+'66');circle(x,y,r,c);circle(x,y,r*.45,'#fff')}
  else if(a.t==='golem'){ctx.fillStyle=c;ctx.fillRect(x-r,y-r,r*2,r*2);ctx.fillStyle='#0003';ctx.fillRect(x-r,y+r*.3,r*2,r*.7)}
  else if(a.t==='fee'){ctx.fillStyle='#fff8';for(const k of[-1,1]){ctx.beginPath();ctx.ellipse(x+k*r*.9,y-r*.3,r*.9,r*.5+Math.sin(time*20)*r*.2,k*.5,0,TAU);ctx.fill()}circle(x,y,r*.8,c)}
@@ -1848,11 +1979,11 @@ function nearbyInteraction(){
  if(ritual&&!ritual.done&&!ritual.started&&ritual.st.every(st=>st.lit))candidate(ritual.alt,'Ritualaltar',65,askRitual);
  candidate(secretP,'Geheimes Portal',48,enterSecret,true);
  if(playRule('worldEndgame'))for(const r of RLM){
-  const locked=mode==='sandbox'||r.req()?'':r.rq;
+  const locked=realmAccessOpen(r)?'':r.rq;
   candidate(r,locked?'Versiegeltes Portal':'Reich betreten',56,()=>enterRealm(r),true,locked);
  }
  for(const po of portals)candidate(po,dungeonPortalTitle(po)+(dungeonPaused.has(po.dungeonId)?' fortsetzen':' betreten'),
-  po.type==='treasure'?48:52,()=>enterPortal(po),true);
+  po.type==='treasure'?48:52,()=>enterPortal(po),true,standardWorld?.progression&&!worldZoneOpen(po.z)?worldGateHint(po.z):'');
  return target;
 }
 function useNearbyInteraction(expected){
@@ -2015,6 +2146,7 @@ const RLM=[
  {k:'tod',n:'☠ Totenreich',x:420,y:C,c:['#15140f','#8f8','#5a5'],req:()=>zeitlosN>0,rq:'Besiege Chronos (ab Zyklus 3)',types:['skeleton','necro','reaper','wraith','knight'],mul:12,wpn:15,
   boss:{name:'☠ MORTHAS, KÖNIG DER TOTEN ☠',col:'#132',abil:['summon','burst','wall','teleport','slam','mines','shotgun','summon','clones','titan'],eye:'#8f8'}}];
 let realmDone={},realmT=0;
+const realmAccessOpen=r=>sandboxPassagesOpen()||mode==='sandbox'||r.req();
 const realmClaimId=r=>rewardRunId+':realm:'+r.k;
 function realmRewards(r,point,weaponId){
  const boxes=['relic','divine','relic'].map((kind,i)=>({...point(i),kind,open:false,dungeonRecovered:true}));
@@ -2191,7 +2323,7 @@ const statMax=()=>50+(mlv('e_cap')?5:0)+(M&&M.origin?5:0);
 const jokersMeta=()=>Math.min(3,(M.origin?1:0)+(Object.keys(M.rec||{}).some(k=>k.endsWith('_2'))?1:0)+(CLS.some(c=>MST(c.k)>=10||(M.mastEver||{})[c.k])?1:0));
 const jokers=()=>mode==='sandbox'?3:mode==='daily'?0:jokersMeta();
 const baseSlots=()=>mode==='sandbox'?7:mode==='daily'?5:4+mlv('e_slot')+(((M.cstar||{})[CL&&CL.k]||0)>=5?1:0);
-const slotMax=()=>mode==='sandbox'?99:Math.max(6,baseSlots()+jokers())+(HAS('hubris')?2:0),catCap=()=>99;
+const slotMax=()=>mode==='sandbox'||sandboxOverride('build')?99:Math.max(6,baseSlots()+jokers())+(HAS('hubris')?2:0),catCap=()=>99;
 const slotsUsed=()=>Object.keys(lv).filter(n=>BYN[n]&&BYN[n].c).length;
 const catMax=catCap;
 const SETD={k:'+15% Schaden',f:'Ulti lädt 50% schneller',s:'+10% Schaden',i:'−10% erlittener Schaden',o:'+10% Schaden',b:'−15% erlittener Schaden',g:'+20% XP'};
@@ -2336,14 +2468,28 @@ const breakerReq=()=>FULL();
 // ===== VERSIEGELTE GEBIETE =====
 const GATES=[null,{d:'Erreiche Level 5',c:()=>p.lvl>=5},{d:'Besiege einen Boss',c:()=>bossKills+ultraKills>=1},{d:'Schließe einen Dungeon ab',c:()=>dungeonsDone>=1},
  {d:'Besiege einen Artefaktwächter',c:()=>miniKills>=1},{d:'Sammle 2 Artefakte',c:()=>arts.filter(x=>x).length>=2},{d:'Schmiede den Götterbrecher',c:()=>forged}];
-const gatesOn=()=>(mode==='normal'||mode==='hardcore')&&cycle===1;
-function calcGate(quiet){if(!gatesOn()){gMax=6;return}let m=0;while(m<6&&GATES[m+1].c())m++;if(m>gMax&&!quiet){banner=`🔓 NEUES GEBIET OFFEN: ${ZN[m]}`;bannerT=4}gMax=m}
+const gatesOn=()=>(mode==='normal'||mode==='hardcore')&&cycle===1&&
+ !(typeof sandboxPassagesOpen==='function'&&sandboxPassagesOpen());
+function calcGate(quiet){
+ if(!gatesOn()){gMax=6;worldOpenMask=127;return}
+ if(standardWorld?.progression){
+  const mask=worldProgressMask(p.lvl,standardProgress,arts,forged),newZones=mask&~worldOpenMask;
+  worldOpenMask=mask;gMax=31-Math.clz32(mask);
+  if(newZones&&!quiet){banner='🔓 NEUE WEGE: '+ZN.filter((_,z)=>newZones&(1<<z)).join(' · ');bannerT=4}
+  return;
+ }
+ let m=0;while(m<6&&GATES[m+1].c())m++;
+ if(m>gMax&&!quiet){banner=`🔓 NEUES GEBIET OFFEN: ${ZN[m]}`;bannerT=4}gMax=m;
+}
 function gateClamp(fromX,fromY){
  if(area!=='world'||!gatesOn()||gMax>=6)return;
  const pad=p.r+4;
  const routeOpen=(x,y)=>worldAllowed(x,y,pad)&&(!standardWorld||
   !worldAllowed(fromX,fromY,pad)||worldAllowed((x+fromX)/2,(y+fromY)/2,pad));
  if(routeOpen(p.x,p.y))return;
+ const lockedZone=standardWorld?.progression?[
+  zoneAt(p.x,p.y),zoneAt(p.x-pad,p.y),zoneAt(p.x+pad,p.y),zoneAt(p.x,p.y-pad),zoneAt(p.x,p.y+pad)
+ ].find(z=>!worldZoneOpen(z)):gMax+1;
  if(standardWorld){
   if(routeOpen(fromX,p.y))p.x=fromX;
   else if(routeOpen(p.x,fromY))p.y=fromY;
@@ -2352,7 +2498,7 @@ function gateClamp(fromX,fromY){
   const dx=p.x-C,dy=p.y-C,d=Math.hypot(dx,dy),lim=ZR[gMax]-p.r-4;
   p.x=C+dx/d*lim;p.y=C+dy/d*lim;
  }
- if(time-gateT>3){gateT=time;banner=`🚧 ${ZN[gMax+1]} ist versiegelt – ${GATES[gMax+1].d}`;bannerT=3}
+ if(lockedZone!=null&&time-gateT>3){gateT=time;banner=`🚧 ${ZN[lockedZone]} ist versiegelt – ${worldGateHint(lockedZone)}`;bannerT=3}
 }
 // ===== KARTEN-NEBEL =====
 const FG=96,FC=WORLD/FG,fogCv=document.createElement('canvas');fogCv.width=fogCv.height=FG;const fctx=fogCv.getContext('2d'),fogImg=fctx.createImageData(FG,FG);
@@ -2378,9 +2524,12 @@ function addPortal(z,initial=false){
   s=point;break;
  }
  if(!s)return;
- const r=(worldSeedRandom||runRandom)(),required=standardWorld&&z===2&&dungeonsDone===0&&
+ const milestone=standardWorld?.progression&&z===standardWorld.progression.dungeonZone&&!standardProgress.dungeon&&
+  !portals.some(portal=>portal.progression);
+ const r=(worldSeedRandom||runRandom)(),legacyRequired=standardWorld&&!standardWorld.progression&&z===2&&dungeonsDone===0&&
   (initial&&worldPortalSequence===3||!portals.some(portal=>portal.type==='dungeon'&&portal.z<=2));
- const portal={...s,...(id?{id}:{}),type:required||r<.6?'dungeon':r<.96?'prison':'treasure',z:zoneAt(s.x,s.y)};
+ const portal={...s,...(id?{id}:{}),...(milestone?{progression:true}:{}),
+  type:milestone||legacyRequired||r<.6?'dungeon':r<.96?'prison':'treasure',z:zoneAt(s.x,s.y)};
  ensureDungeonId(portal);portals.push(portal);
 }
 function reset(clsKey,loading){gClr();
@@ -2437,7 +2586,7 @@ function reset(clsKey,loading){gClr();
   if(((M.cstar||{})[CL.k]||0)>=3&&mode!=='daily'){const c=UP[2].filter(x=>!needSwap(x)&&!x.needAlly);if(c.length)applyUp(choice(c).n,1)}
   for(let i=0;i<mlv('e_leg');i++){const c=UP[2].filter(x=>(lv[x.n]||0)<x.max&&!needSwap(x)&&!x.needAlly);if(c.length)applyUp(choice(c).n,1)}
   ultC=Math.min(100,Math.max(ultC,[0,50,100][mlv('e_ult')])+(M.origin?25:0));if(mlv('e_relic'))queue.push('relic');
-  if(mode!=='daily'&&M.allyStart&&M.allyOwn[M.allyStart])takeAlly(M.allyStart,1+3*mlv('allyTrain'),true)}
+  if(mode!=='daily'&&M.allyStart&&Object.hasOwn(ALLY,M.allyStart)&&M.allyOwn[M.allyStart])takeAlly(M.allyStart,1+3*mlv('allyTrain'),true)}
  if(!loading&&mode!=='sandbox')queue.unshift('start');
  if(!loading){runInfT=16;if((mode==='normal'||mode==='hardcore')&&runRandom()<.18)kingS={at:rnd(120,420),spawned:false};
   if((mode==='normal'||mode==='hardcore')&&M.echo&&M.echo.area&&M.echo.ups){echoC={x:clamp(M.echo.x,100,WORLD-100),y:clamp(M.echo.y,100,WORLD-100),ups:M.echo.ups.filter(n=>BYN[n]),got:false};banner='👻 Irgendwo wartet ein Echo deines letzten Laufs … (Minimap)';bannerT=4}
@@ -2483,7 +2632,8 @@ function swapUp(u,old){
 const RWN={bronze:'Bronze-Truhe',chest:'Silber-Truhe',boss:'Gold-Truhe',map:'Schatzkarte'};
 function newQuest(){const lvl=Math.min(2,Math.floor(questsDone/4)),pool=['kill','elite','chest','type','combo','shrine','zone','boss','dungeon','ult','nohit'];if(S.dashDmg)pool.push('dashkill');
  if(time>300)pool.push('champion');if(FULL()&&minis.some(m=>!m.dead))pool.push('mini');
- {const z0=area==='world'?zoneAt(p.x,p.y):0;if(z0>=Math.min(6,gMax))pool.splice(pool.indexOf('zone'),1)}
+ const availableZone=standardWorld?.progression?ZN.map((_,z)=>z).filter(z=>z!==zoneAt(p.x,p.y)&&worldZoneOpen(z)):null;
+ {const z0=area==='world'?zoneAt(p.x,p.y):0;if(availableZone?!availableZone.length:z0>=Math.min(6,gMax))pool.splice(pool.indexOf('zone'),1)}
  const have=quests.map(q=>q.k);let k='kill';for(let i=0;i<30;i++){k=choice(pool);if(!have.includes(k))break}
  const z=area==='world'?zoneAt(p.x,p.y):0,q={k,c:0,lvl};
  if(k==='kill'){q.n=[80,200,400][lvl];q.d=`Besiege ${q.n} Gegner`}
@@ -2493,7 +2643,7 @@ function newQuest(){const lvl=Math.min(2,Math.floor(questsDone/4)),pool=['kill',
  else if(k==='type'){const zz=Math.min(6,z+(runRandom()<.5?1:0));q.type=choice(ZTYPES[zz])[0];q.n=[25,50,90][lvl];q.d=`Besiege ${q.n} ${TN[q.type]}`}
  else if(k==='combo'){q.n=[50,120,250][lvl];q.d=`Erreiche eine ${q.n}er Combo`}
  else if(k==='shrine'){q.n=[1,2,3][lvl];q.d=`Aktiviere ${q.n} Schrein${q.n>1?'e':''}`}
- else if(k==='zone'){q.z=Math.min(gMax,6,Math.max(z+1,lvl+1));q.n=1;q.d=`Betritt: ${ZN[q.z]}`}
+ else if(k==='zone'){q.z=availableZone?choice(availableZone):Math.min(gMax,6,Math.max(z+1,lvl+1));q.n=1;q.d=`Betritt: ${ZN[q.z]}`}
  else if(k==='boss'){q.n=[1,2,3][lvl];q.d=`Besiege ${q.n} Boss${q.n>1?'e':''}`}
  else if(k==='dungeon'){q.n=1;q.d='Schließe einen Dungeon ab'}
  else if(k==='mini'){q.n=1;q.d='Besiege einen Artefaktwächter'}
@@ -2591,7 +2741,7 @@ function startRun(md,clsKey,sv,slot){
   }
   if(mode!=='endless'){p.x=sv.p.x;p.y=sv.p.y}else arena.wave=sv.wave||0;
   for(const L of lairs)if(sv.dead.includes(L.idx)){L.dead=true;L.awake=true}
-  ultUses=sv.ultUses||0;xqDone=sv.xqDone||0;if(sv.ally&&ALLY[sv.ally.t]){takeAlly(sv.ally.t,sv.ally.lvl,true);ally.xp=sv.ally.xp||0}bountyN=sv.bountyN||0;zeitlosN=sv.zeitlosN||0;rivalDone=!!sv.rivalDone;if(sv.pacts)pacts=sv.pacts;echoC=sv.echoC||null;kingS=sv.kingS||null;if(sv.ritual&&FULL())ritual={...sv.ritual,ch:0,started:false};if(sv.bans!=null)bans=sv.bans;banRun=new Set(sv.ban||[]);legPity=sv.legPity||0;rivalN=sv.rivalN||0;if(sv.xq){xq=sv.xq;xq.end=time+(sv.xq.end-sv.time);if(xq.t0!=null)xq.t0=time}lastHitT=time;
+  ultUses=sv.ultUses||0;xqDone=sv.xqDone||0;if(sv.ally&&Object.hasOwn(ALLY,sv.ally.t)){takeAlly(sv.ally.t,sv.ally.lvl,true);ally.xp=sv.ally.xp||0;if(allySpecializations(ally).some(option=>option.id===sv.ally.spec))ally.spec=sv.ally.spec}bountyN=sv.bountyN||0;zeitlosN=sv.zeitlosN||0;rivalDone=!!sv.rivalDone;if(sv.pacts)pacts=sv.pacts;echoC=sv.echoC||null;kingS=sv.kingS||null;if(sv.ritual&&FULL())ritual={...sv.ritual,ch:0,started:false};if(sv.bans!=null)bans=sv.bans;banRun=new Set(sv.ban||[]);legPity=sv.legPity||0;rivalN=sv.rivalN||0;if(sv.xq){xq=sv.xq;xq.end=time+(sv.xq.end-sv.time);if(xq.t0!=null)xq.t0=time}lastHitT=time;
   cycle=sv.cycle||1;cyc0=sv.cyc0||0;cycD=sv.cycD||1;cycDm=sv.cycDm||1;endeN=sv.endeN!=null?sv.endeN:(endeKilled?1:0);endeCyc=sv.endeCyc||(endeKilled?1:0);
    // Erst nach Ausruestung, Pakt, Booster-Historie und Begleiter zusammen neu berechnen.
    rebuild();const remaining=saveInt(sv.revive,0)?Math.min(S.revive,sv.revive):0;
@@ -2618,15 +2768,16 @@ function prepareSaveGame(slot){
  const raw=localStorage.getItem(saveSlotKey(slot));
  if(raw!==null&&!saveSlotData(raw))return null;
  const pos=area==='world'?{x:p.x,y:p.y}:arena.ret,wave=arena&&arena.type==='endless'?(arena.inWave?arena.wave-1:arena.wave):0;
- const d={v:15,deaths:slotDeaths,sk:[...skulls],curse,wRef,aRef,wbT,ar:AR?aLeg(AR):-1,arid:AR?AR.id:null,gear:gSave(),hid:hidden.map(h=>({x:h.x,y:h.y,rev:!!h.rev,got:!!h.got,...(h.area?{area:{x:h.area.x,y:h.area.y}}:{})})),omen,rmut:RMUT,zt:ZTYPES,pact,pacts:pacts.map(P=>({x:P.x,y:P.y,used:P.used})),echoC,kingS,ritual:ritual&&!ritual.done?{st:ritual.st.map(({x,y,lit})=>({x,y,lit})),alt:ritual.alt}:null,tier,bans,ban:[...banRun],legPity,rivalDone,rivalN,ally:ally?{t:ally.t,lvl:ally.lvl,xp:ally.xp}:null,bountyN,zeitlosN,xq:xq&&xq.k!=='xboss'?xq:null,rb:RB,ultUses,xqDone,cycle,cyc0,cycD,cycDm,endeN,endeCyc,fog:fogOn()?fogEnc():null,mode,cls:CL.k,time,kills,bossKills,ultraKills,endKills,endeKilled,bossCount,ultraCount,moon,rerolls,ultC,rushCount,
+ const d={v:15,deaths:slotDeaths,sk:[...skulls],curse,wRef,aRef,wbT,ar:AR?aLeg(AR):-1,arid:AR?AR.id:null,gear:gSave(),hid:hidden.map(h=>({x:h.x,y:h.y,rev:!!h.rev,got:!!h.got,...(h.area?{area:{x:h.area.x,y:h.area.y}}:{})})),omen,rmut:RMUT,zt:ZTYPES,pact,pacts:pacts.map(P=>({x:P.x,y:P.y,used:P.used})),echoC,kingS,ritual:ritual&&!ritual.done?{st:ritual.st.map(({x,y,lit})=>({x,y,lit})),alt:ritual.alt}:null,tier,bans,ban:[...banRun],legPity,rivalDone,rivalN,ally:ally?{t:ally.t,lvl:ally.lvl,xp:ally.xp,...(ally.spec?{spec:ally.spec}:{})}:null,bountyN,zeitlosN,xq:xq&&xq.k!=='xboss'?xq:null,rb:RB,ultUses,xqDone,cycle,cyc0,cycD,cycDm,endeN,endeCyc,fog:fogOn()?fogEnc():null,mode,cls:CL.k,time,kills,bossKills,ultraKills,endKills,endeKilled,bossCount,ultraCount,moon,rerolls,ultC,rushCount,
   p:{x:pos.x,y:pos.y,hp:p.hp,lvl:p.lvl,xp:p.xp,next:p.next},hist,w:wLeg(W),wid:W.id,waff:W.aff||null,hb:S.hb,revive:S.revive,
   dead:lairs.filter(L=>L.dead).map(L=>L.idx),wave,questsDone,quests,miniKills,dungeonsDone,arts,forged,blessed,hiddenFound,shardN,secretFound,secretShard,
   portals:portals.map(portal=>{
-   const {x,y,type,z,mini,exp,id}=portal;
-   return {x,y,type,z,mini,exp,id,dungeonId:ensureDungeonId(portal)};
+   const {x,y,type,z,mini,exp,id,progression}=portal;
+   return {x,y,type,z,mini,exp,id,progression,dungeonId:ensureDungeonId(portal)};
   }),...saveDungeonExit(pos),dungeonState:saveDungeonProgress(),
   ...(standardWorld?{world:{version:standardWorld.version,seed:standardWorld.seed,variant:standardWorld.variant,
-   portalSequence:worldPortalSequence,collectedShards:shards.filter(shard=>shard.got).map(shard=>shard.id)}}:{}),
+   portalSequence:worldPortalSequence,collectedShards:shards.filter(shard=>shard.got).map(shard=>shard.id),
+   ...(standardProgress?{progress:{...standardProgress}}:{})}}:{}),
   worldChests:chests.filter(c=>c.x<WORLD&&!c.open&&!c.dungeonRecovered&&c!==activeCurseChest).map(c=>writeGroundChest(c,c)),
   rewardOffer:saveRewardOffer(),
   rewardRunId,realmDone:Object.keys(realmDone),...(worldEndPending?{worldEndPending}:{}),
@@ -2887,6 +3038,103 @@ function sbxSpawnPosition(distance,radius){
  }
  return null;
 }
+function sbxPrepareBuild(requirements,evolution=null){
+ if(!sbxAllowed())return;
+ const goals=requirements.map(([name,level])=>[BYN[name],level]);
+ const eligible=([u,level])=>u&&u.max>=level&&!banned(u)&&!banRun.has(u.n)&&(!u.needAlly||!!ally);
+ if(!goals.every(eligible)||evolution&&!eligible([evolution,1]))return;
+ const extra=goals.filter(([u])=>!lv[u.n]&&u.c).length;
+ if(slotsUsed()+extra>slotMax()){
+  banner='Zu wenige Fähigkeitsplätze. Test-Buildgrenzen in der Übersicht freigeben.';bannerT=4;return;
+ }
+ for(const [u,level] of goals)if((lv[u.n]||0)<level)sbxChangeSkill(u,level);
+ if(evolution)sbxChangeSkill(evolution,1);
+}
+function sbxSynergyParts(s){
+ return [s.a,s.b].map(category=>{
+  const choices=ALLUP().filter(u=>u.c===category&&u.r<5&&u.max>=3&&!banned(u)&&!banRun.has(u.n)&&(!u.needAlly||!!ally));
+  return [(choices.find(u=>lv[u.n]>=3)||choices.find(u=>lv[u.n])||choices[0])?.n,3];
+ });
+}
+function sbxTeleport(point){
+ if(!sandboxToolsAllowed()||state!=='play'||area!=='world'||mode==='bossrush'||!point||!Number.isFinite(point.x)||!Number.isFinite(point.y))return false;
+ if(!worldAllowed(point.x,point.y)){
+  banner='Ziel versiegelt. Gebietsfreigabe in der Sandbox einschalten.';bannerT=3;return false;
+ }
+ const target=reachableWorldPoint(point.x,point.y);
+ if(!target||!clear(target.x,target.y,p.r)||!worldAllowed(target.x,target.y,p.r))return false;
+ Object.assign(p,target);p.inv=1;reveal(p.x,p.y,1300);
+ if(ally)Object.assign(ally,{x:p.x,y:p.y});
+ banner='🌀 Teleportiert!';bannerT=1.5;
+ return true;
+}
+function sbxDungeonPortal(type,variant){
+ if(!sbxAllowed()||area!=='world'||!playRule('fullWorld')||portals.filter(po=>po.sbxSpawned).length>=12)return null;
+ const point=sbxSpawnPosition(220,35);
+ if(!point)return null;
+ const portal={...point,type,z:zoneAt(point.x,point.y),sbxSpawned:true};
+ if(standardWorld)portal.id='portal-'+worldPortalSequence++;
+ ensureDungeonId(portal);
+ if(type==='dungeon'&&playRule('standardEncounters')){
+  for(let i=0;i<2&&dungeonVariant(portal)!==variant;i++){delete portal.dungeonId;ensureDungeonId(portal)}
+  if(dungeonVariant(portal)!==variant)return null;
+ }
+ portals.push(portal);
+ return portal;
+}
+function sbxAdjustCompanionLevel(target){
+ if(!sbxAllowed()||!ally||target<1||target>40)return;
+ if(target<ally.lvl)takeAlly(ally.t,1,true);
+ allyAddLvl(target-ally.lvl);
+}
+function sbxSelectPet(id){
+ if(!sbxAllowed()||mode==='daily'||id!==''&&!Object.hasOwn(PETS,id))return;
+ M.pet=id;rebuild();
+}
+function sbxWorldEntries(add){
+ if(area!=='world'||mode==='bossrush')return;
+ const flag=(key,title,detail,change)=>add('world',{id:'override-'+key,title,group:'Testüberschreibungen',detail,
+  active:sandboxOverride(key),run:()=>{sbxTrialProfile.overrides[key]=!sandboxOverride(key);change?.()}});
+ flag('map','Gesamte Karte aufdecken','Zeigt Gebiete und verborgene Ziele auf der Karte. Öffnet keine Zugänge.');
+ flag('passages','Gebiete und Zugänge freigeben','Hebt die Zugangsschranken auf. Verleiht keine Belohnungen und deckt die Karte nicht auf.',()=>calcGate(true));
+ if(kmCan('map'))add('world',{id:'map',title:'Weltkarte öffnen',group:'Teleportation',detail:'Wähle kurz einen erreichbaren Punkt.',run:()=>{closeSbx();kmGo('map')}});
+ const travel=(id,title,point,group='Teleportation')=>{
+  if(!point||!Number.isFinite(point.x)||!Number.isFinite(point.y))return;
+  add('world',{id,title,group,detail:worldAllowed(point.x,point.y)?'Zum Ziel teleportieren.':'Versiegelt. Testfreigabe aktivieren oder regulär freischalten.',
+   run:()=>{if(sbxTeleport(point))closeSbx()}});
+ };
+ for(const [z,name] of ZN.entries()){
+  const radius=z>0&&z<6?(ZR[z-1]+ZR[z])/2:0;
+  const concentric=z===6?{x:C*.15,y:C*.15}:{x:C,y:C-radius};
+  travel('zone'+z,name,standardWorld?.regions[z]||concentric,'Gebiete');
+ }
+ for(const [id,title,point] of [['merchant','Händler',merchant],['hunter','Jäger',hunter],['temple','Sternentempel',temple],
+  ['ritual','Ritualaltar',ritual?.alt],['secret','Geheimes Portal',secretP],['cycle','Zyklusportal',ngPortal]])travel(id,title,point);
+ const next=standardProgressTarget();
+ travel('progress-next',next?.n||'Nächstes Weltziel',next,'Fortschritt vorbereiten');
+ if(standardWorld?.progression){
+  const z=standardWorld.progression.guardianZone;
+  travel('progress-guardian','Gebietswächter',worldAnchor('gebietswaechter',z,9),'Fortschritt vorbereiten');
+  travel('progress-dungeon','Wegdungeon',portals.find(po=>po.progression),'Fortschritt vorbereiten');
+ }
+ if(standardWorld?.progression&&p.lvl<5)add('world',{id:'progress-level',title:'Ersten Weltmeilenstein vorbereiten',
+  group:'Fortschritt vorbereiten',detail:'Füllt genug Erfahrung für Level 5 und stellt die echten Level-Belohnungen bereit.',run:()=>{
+   let required=p.next,total=-p.xp;
+   for(let level=p.lvl;level<5;level++){total+=required;required=Math.floor(required*1.15+9)}
+   p.xp+=total;
+  }});
+ lairs.filter(l=>!l.dead).forEach(l=>travel('lair'+l.idx,l.def.name,l,'Boss- und Ritualziele'));
+ minis.filter(m=>!m.dead).forEach(m=>travel('mini'+m.idx,MINI[m.idx].n,m,'Boss- und Ritualziele'));
+ ritual?.st.forEach((stone,i)=>{if(!stone.lit)travel('ritual-stone'+i,'Ritualstein '+(i+1),stone,'Boss- und Ritualziele')});
+ if(playRule('worldEndgame'))for(const r of RLM)travel('realm'+r.k,r.n,r,'Boss- und Ritualziele');
+ portals.forEach((po,i)=>travel('portal'+i,dungeonPortalTitle(po)+' · '+ZN[po.z],po,'Dungeonzugänge'));
+ if(playRule('fullWorld')){
+  const variants=[['dungeon-waves','Wellen-Dungeon erzeugen','dungeon','waves'],['prison','Gefängnis erzeugen','prison'],['treasure','Schatzraum erzeugen','treasure']];
+  if(playRule('standardEncounters'))variants.push(['dungeon-guardian','Wächterprüfung erzeugen','dungeon','guardian'],['dungeon-survival','Überlebensprüfung erzeugen','dungeon','survival']);
+  for(const [id,title,type,variant] of variants)add('world',{id,title,group:'Dungeon erzeugen',detail:'Legt ein reguläres Portal in der Umgebung an.',
+   run:()=>{const portal=sbxDungeonPortal(type,variant);if(portal&&sbxTeleport(portal))closeSbx()}});
+ }
+}
 const ENEMY_SHOTS={
  fire:'Feuerkugel alle 3 s',ghost:'Geistergeschoss alle 2,6 s',rock:'Felswurf alle 4 s',
  ice:'Drei verlangsamende Eisgeschosse alle 3,5 s',void:'Zwei Leeregeschosse alle 3 s',
@@ -3076,6 +3324,13 @@ function sbxEntries(){
  act('player','god','Unverwundbarkeit',()=>godMode=!godMode,godMode?'An':'Aus','🛡');
  act('player','level','+1 Level',()=>p.xp=p.next,'Füllt die Erfahrungsleiste.','⬆');
  act('player','heal','Heilen',()=>p.hp=p.maxHp,'Stellt die maximale Gesundheit wieder her.','❤');
+ add('player',{id:'build',title:'Test-Buildgrenzen freigeben',active:sandboxOverride('build'),
+  detail:'Frei mit mehr Fähigkeitsplätzen und Uralt-Fähigkeiten experimentieren.',run:()=>{sbxTrialProfile.overrides.build=true}});
+ act('player','draft-souls','Seelen im Testkonto',()=>sbxResource('Seelen im Testkonto',()=>M.souls,n=>{M.souls=n}),
+  'Für Händler und andere Testkäufe. Bleibt im Prüflauf.','◆');
+ add('player',{id:'player-xp',title:'Erfahrungsleiste',detail:'Erfahrung bis zum nächsten regulären Stufenaufstieg setzen.',run:()=>
+  sbxOpenAction({title:'Erfahrungsleiste',operations:['set','max'],read:()=>Math.floor(p.xp),max:p.next,
+   run:(op,n)=>{p.xp=op==='max'?p.next:n;return 'Erfahrung '+p.xp+'/'+p.next+'.'}})});
  for(const v of [1,1.5,2,3,5])add('player',{id:'speed'+v,title:'Lauftempo ×'+v,group:'Lauftempo',
   icon:'🏃',active:sbxSpd===v,run:()=>sbxSpd=v});
  for(const [i,x] of WPN.entries()){
@@ -3110,6 +3365,13 @@ function sbxEntries(){
    detail:'Stufe '+level+'/'+(x.max===Infinity?'∞':x.max)+'<br>'+x.d
     +(x.needAlly?'<br>Benötigt einen aktiven Begleiter.':'')+(reason?'<br>'+reason:'')});
  }
+ for(const evo of EVO)add('skill',{id:'prepare-'+evo.n,title:evo.n+' vorbereiten',group:'Entwicklungen vorbereiten',
+  detail:evo.parts.map(([name,level])=>name+' auf Stufe '+level).join(' · '),active:!!lv[evo.n],run:()=>sbxPrepareBuild(evo.parts,evo)});
+ for(const synergy of SYND){
+  const parts=sbxSynergyParts(synergy);
+  if(parts.every(([name])=>!!name))add('skill',{id:'synergy-'+synergy.k,title:synergy.n+' vorbereiten',group:'Synergien vorbereiten',
+   detail:parts.map(([name,level])=>name+' auf Stufe '+level).join(' · '),active:!!SYN[synergy.k],run:()=>sbxPrepareBuild(parts)});
+ }
  const activeEntries=[
   ['ulti',ULTS[CL.k].n,ULTS[CL.k].d,'🌟',()=>ultC=100],
   ['dash','Dash','Ausweichen','💨',()=>p.dashCd=0],
@@ -3118,7 +3380,7 @@ function sbxEntries(){
  for(const [id,title,detail,icon,run] of activeEntries)add('skill',{id:'active'+id,title,detail:detail+' · Aufladen',
   group:'Aktive Fähigkeiten',type:['Aktiv'],icon,run});
  if(GR){
-  if(!TOUCH)for(const [id,title,detail] of [
+  for(const [id,title,detail] of [
    ['testJewelry','Schmuck-Test','Beide Ringplätze und Amulett ausrüsten sowie zwei Ringe und ein Amulett in die Reserve legen.'],
    ['testWeapons','Waffen-Test','Die drei Waffenplätze mit regulären Waffen belegen.'],
    ['testFull','Volle Reserve','Alle Reserveplätze mit passenden Testgegenständen füllen.'],
@@ -3188,6 +3450,29 @@ function sbxEntries(){
   active:ally?.t===k,detail:a.d||'',run:()=>takeAlly(k,1)});
  add('ally',{id:'allyLevel',title:'+5 Begleiterstufen',group:'Begleiterentwicklung',icon:'🐾',
   detail:'Erhöht die Stufe des aktiven Begleiters.',run:()=>allyAddLvl(5)});
+ if(ally){
+  add('ally',{id:'allySetLevel',title:'Begleiterstufe setzen',group:'Begleiterentwicklung',icon:'🐾',
+   detail:ANAME(ally)+' · Stufe '+ally.lvl,run:()=>sbxOpenAction({title:'Begleiterstufe setzen',min:1,max:40,
+    operations:['set','max'],read:()=>ally.lvl,run:(op,n)=>{
+     sbxAdjustCompanionLevel(op==='max'?40:n);return ANAME(ally)+' · Stufe '+ally.lvl+'.';
+    }})});
+  for(const option of allySpecializations(ally)){
+   add('ally',{id:'allySpec'+option.id,title:option.label,group:'Begleiterentwicklung',detail:option.description,
+    active:ally.spec===option.id,run:()=>{
+     if(ally.spec&&ally.spec!==option.id){
+      const {t,lvl}=ally;
+      takeAlly(t,1,true);allyAddLvl(lvl-1);
+     }
+     chooseAllySpecialization(option.id);
+    }});
+  }
+  add('ally',{id:'allyRemove',title:'Ohne Kampfgefährten testen',group:'Begleiter',run:()=>{ally=null;rebuild()}});
+ }
+ if(mode!=='daily'){
+  for(const [id,pet] of Object.entries(PETS))add('ally',{id:'pet'+id,title:pet.n,group:'Haustiere',detail:pet.d,
+   active:M.pet===id,run:()=>sbxSelectPet(id)});
+  add('ally',{id:'petRemove',title:'Ohne Haustier testen',group:'Haustiere',run:()=>sbxSelectPet('')});
+ }
  sbxEnemies(add);
  const chestNames={bronze:'Bronze-Truhe',chest:'Silber-Truhe',boss:'Gold-Truhe',ultra:'Ultra-Truhe',
   divine:'Göttliche Truhe',relic:'Relikt-Truhe'};
@@ -3209,8 +3494,7 @@ function sbxEntries(){
     if(s)LCH.push({...s,k:kind,ar:kind==='zelle'?1:0,test:true});
    }});
  }
- if(area==='world'&&kmCan('map'))act('world','map','Weltkarte öffnen',()=>{closeSbx();kmGo('map')},
-  'Wähle auf der Weltkarte ein Ziel für die Teleportation.','🗺');
+ sbxWorldEntries(add);
  return cats.filter(c=>c.entries.length||c.key==='reports'&&!TOUCH);
 }
 let sbxCategory='player';
@@ -3459,7 +3743,7 @@ function sbxRenderNavigation(cats){
   key,TOUCH&&key==='player'?'Schnellaktionen':TOUCH&&key==='material'?'Ressourcen':title,key===sbxCategory)));
  $('sbxGearNav').hidden=!TOUCH||!inGear;
  if(TOUCH)$('sbxGearNav').replaceChildren(...gear.map(({key,title})=>sbxCategoryButton(key,title,key===sbxCategory)));
- $('sbxMobileTools').hidden=!TOUCH||sbxCategory!=='player';
+ $('sbxMobileTools').hidden=sbxCategory!=='player';
 }
 
 function renderSbx(rebuildFilters=false){
@@ -3543,10 +3827,10 @@ function closeSbx(){
  sbxRememberView();sbxCloseAction();sbxCloseSpawn();sbxReportCancel();sbxOpen=false;paused=false;$('sbx').style.display='none';
  $('sbxMobileResetConfirm').hidden=true;
 }
-$('sbxMobileReset').onclick=()=>{if(TOUCH&&sbxAllowed())$('sbxMobileResetConfirm').hidden=false};
+$('sbxMobileReset').onclick=()=>{if(sbxAllowed())$('sbxMobileResetConfirm').hidden=false};
 $('sbxMobileResetCancel').onclick=()=>{$('sbxMobileResetConfirm').hidden=true};
 $('sbxMobileResetApply').onclick=()=>{
- if(!TOUCH||!sbxAllowed()||$('sbxMobileResetConfirm').hidden||blockPortraitEntry('die Sandbox neu zu starten'))return;
+ if(!sbxAllowed()||$('sbxMobileResetConfirm').hidden||blockPortraitEntry('die Sandbox neu zu starten'))return;
  if(!sandboxTrialWritable())return;
  closeSbx();
  if(restartSandboxRun()){
@@ -3555,10 +3839,10 @@ $('sbxMobileResetApply').onclick=()=>{
  }
 };
 $('sbxMobileCapture').onclick=()=>{
- if(!TOUCH||!sbxAllowed())return;
+ if(!sbxAllowed())return;
  const report=$('sbxMobileReport');
  report.value=JSON.stringify({
-  version:GAME_VERSION,update:UPDATE_NUMBER,mode:'sandbox',area,
+  version:GAME_VERSION,update:UPDATE_NUMBER,profile:activeSaveProfile.id,mode:EXP?'expedition':mode,area,
   time:Math.round(time),level:p.lvl,health:Math.round(p.hp),enemies:enemies.filter(e=>!e.dead).length,
   actions:sbxActionLog.slice(),note:$('sbxMobileNote').value.trim().slice(0,300),
  },null,2);
@@ -3885,6 +4169,7 @@ function sbxTrialNew(cls=CL.k,options=null){
  }
  sbxTrialProfile.tools=options?options.tools===true:true;
  sbxTrialProfile.setup=options?{...options}:null;
+ sbxTrialProfile.overrides={};
  const settings=extractGlobalSettings(sbxTrialProfile.meta);
  loadMeta({},settings);
  if(!options)M.gWin=true;
@@ -3900,8 +4185,11 @@ function sbxTrialNew(cls=CL.k,options=null){
  sbxTrialCase=null;
  return state==='play';
 }
+let sandboxParameterReset=null;
 function restartSandboxRun(){
- return sandboxToolsAllowed()&&sbxTrialNew(CL.k,sbxTrialProfile.setup);
+ if(!sandboxToolsAllowed())return false;
+ sandboxParameterReset?.();
+ return sbxTrialNew(CL.k,sbxTrialProfile.setup);
 }
 function openSandboxSetup(){
  if(state!=='menu')return;
@@ -5174,6 +5462,9 @@ function arenaUpdate(dt){const A=arena;
 function completeDungeon(A){
  if(A.done)return;
  A.done=true;A.exit=true;A.inWave=false;dungeonsDone++;qev('dungeon');
+ if(standardProgress&&portals.some(portal=>portal.dungeonId===A.dungeonId&&portal.progression)){
+  standardProgress.dungeon=true;calcGate();
+ }
  const chestOffset=chests.length,lootOffset=loot.length;
  if(A.mods?.includes('elite'))chests.push({x:AX,y:AY+150,open:false,kind:'ultra'});
  if(A.type==='prison'){
@@ -5379,7 +5670,7 @@ function genCard(kind,used,minR){let u=null;if(slotsUsed()>=slotMax()&&!minR&&ru
 function upgradeCard(used){const c=Object.keys(lv).map(n=>BYN[n]).filter(u=>u&&u.r!==5&&isFinite(u.max)&&!used.has(u)&&(lv[u.n]||0)<u.max&&!banned(u)&&!banRun.has(u.n)&&(!u.needAlly||ally));
  const u=c.length?choice(c):FB.find(x=>!used.has(x))||FB[0];used.add(u);return{u,x2:false,upg:true}}
 const allSwap=arr=>arr.every(c=>c.ally||needSwap(c.u));
-const uraltOpen=()=>URALT.filter(u=>lv[u.n]).length<3;
+const uraltOpen=()=>sandboxOverride('build')||URALT.filter(u=>lv[u.n]).length<3;
 function chestCardAllowed(kind,c){
  if(c.ally)return !!ALLY[c.ally];
  const u=c.u;
@@ -5832,6 +6123,17 @@ function startCycle(){ritual=null;const tt=time-cyc0;cycD=dBase(tt)*cycD*1.25;cy
  calcGate(true);rivalDone=false;if(mode!=='sandbox'&&cycle>(M.best_cycle||1)){M.best_cycle=cycle;saveMeta()}
  banner=`🔁 ZYKLUS ${cycle} – Die Welt erneuert sich. Alles ist stärker!${cycle>=3?' ⏳ Chronos lauert im Abgrund…':''}`;bannerT=6;shake=1}
 function worldUpdate(dt){
+ if(standardProgress&&!standardProgress.guardian&&cycle===1&&worldZoneOpen(standardWorld.progression.guardianZone)&&
+    !enemies.some(enemy=>enemy.progressGuardian&&!enemy.dead)){
+  const zone=standardWorld.progression.guardianZone,site=worldAnchor('gebietswaechter',zone,9);
+  if(Math.hypot(p.x-site.x,p.y-site.y)<690){
+   const count=enemies.length;spawnBoss(site,zone);
+   if(enemies.length>count){
+    const enemy=enemies.at(-1);enemy.progressGuardian=true;enemy.aggro=true;
+    banner='🛡 Gebietswächter in '+ZN[zone];bannerT=4;
+   }
+  }
+ }
  if(mode==='bossrush'){if(!enemies.some(e=>e.boss)){rushT-=dt;if(rushT<=0){rushT=5;rushSpawn()}}
   for(const e of enemies)rushIn(e);for(const c of chests)rushIn(c);for(const l of loot)rushIn(l);
   for(const w of rwells){w.cd-=dt;if(w.cd<=0&&p.hp<p.maxHp*.95&&Math.hypot(p.x-w.x,p.y-w.y)<p.r+40){w.cd=40;p.hp=Math.min(p.maxHp,p.hp+p.maxHp*.45);fx.push({type:'nova',x:w.x,y:w.y,r:160,t:.4,T:.4,col:'80,255,140'});snd('quest');snd('heal');banner='💚 Heilquelle: +45% HP (40 s Abklingzeit)';bannerT=2}}
@@ -5851,8 +6153,9 @@ function worldUpdate(dt){
    chests.push({...spot,open:false,kind:'ultra',source:{id:'ereignis:ultra-truhe',zone:zoneAt(spot.x,spot.y)}});
    banner='🌈 Irgendwo ist eine ULTRA-TRUHE erschienen! (Minimap)';bannerT=3.5}
   portalT-=dt;if(portalT<=0){portalT=60;if(portals.length<(imp?4:14)){
-   const needDungeon=standardWorld&&gMax===2&&!dungeonsDone&&!portals.some(po=>po.type==='dungeon'&&po.z<=2);
-   addPortal(needDungeon?2:gatesOn()?Math.floor(runRandom()*(gMax+1)):null);
+   const needDungeon=standardWorld&&!standardWorld.progression&&gMax===2&&!dungeonsDone&&!portals.some(po=>po.type==='dungeon'&&po.z<=2);
+   const zone=gatesOn()?standardWorld?.progression?choice(ZN.map((_,z)=>z).filter(worldZoneOpen)):Math.floor(runRandom()*(gMax+1)):null;
+   addPortal(needDungeon?2:zone);
   }}
   eventT-=dt;if(eventT<=0){eventT=rnd(90,130);const ev=choice(['horde','gold','goblin','wander','sterne','elitejagd','fass']);evExtra(ev);
    if(ev==='horde'){hordeT=30;banner='🩸 HORDE! 30 Sekunden doppelt so viele Gegner'}
@@ -5861,7 +6164,7 @@ function worldUpdate(dt){
    bannerT=3.5}
   if(imp){if(!impWarned&&time>=480){impWarned=true;banner='☠ In 2 Minuten erscheint DER UNMÖGLICHE…';bannerT=5}
    if(!impSpawned&&time>=600){impSpawned=true;const s=bossSpot(700,1000)||{x:p.x+700,y:p.y};spawnEnd({...s,def:UNMOEG,idx:5,awake:true,dead:false})}}}
- for(const L of lairs)if(!L.awake){
+ for(const L of lairs)if(!L.awake&&(!standardWorld?.progression||worldZoneOpen(zoneAt(L.x,L.y)))){
   const d=Math.hypot(p.x-L.x,p.y-L.y);
   if(L.idx>4){if(d<1100)spawnEnd(L);continue}
   if(d<240){
@@ -5878,7 +6181,7 @@ function worldUpdate(dt){
    L.hint=1;banner=`⚠ Ein Boss-Kern pulsiert – lauf hinein, um ${L.def.name} zu befreien`;bannerT=3;
   }
  }
- for(const m of minis)if(!m.awake&&Math.hypot(p.x-m.x,p.y-m.y)<1000){m.awake=true;spawnMini(m)}
+ for(const m of minis)if(!m.awake&&(!standardWorld?.progression||worldZoneOpen(m.z))&&Math.hypot(p.x-m.x,p.y-m.y)<1000){m.awake=true;spawnMini(m)}
  if(temple&&Math.hypot(p.x-temple.x,p.y-temple.y)<110){
   if(!blessed&&shardN>=10){blessed=true;chests.push({x:temple.x,y:temple.y+140,open:false,kind:'divine'});banner='✦ STERNENSEGEN ✦ – DAS ENDE ist nun verwundbar (doppelter Schaden)!';bannerT=6}
   else if(!blessed&&time-lockT>3){lockT=time;banner=`⛩ Der Tempel verlangt 10 Sternsplitter (${shardN}/10)`;bannerT=2.5}}
@@ -6211,7 +6514,7 @@ function standardMapBase(){
  standardMapWorld=standardWorld;standardMapCanvas=canvas;
  return canvas;
 }
-function mapKnown(x,y){return !standardWorld||fogAt(x,y)}
+function mapKnown(x,y){return sandboxMapOpen()||!standardWorld||fogAt(x,y)}
 function drawRitualMapMark(x,y){
  ctx.save();
  ctx.font='bold 15px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
@@ -6220,14 +6523,14 @@ function drawRitualMapMark(x,y){
  ctx.restore();
 }
 function drawStandardMapBase(brush,x,y,side){
- brush.imageSmoothingEnabled=false;
+ brush.imageSmoothingEnabled=!!standardWorld.progression;
  brush.drawImage(standardMapBase(),x,y,side,side);
 }
 function drawStandardMapLinks(brush,x,y,scale,labels){
  for(const link of standardWorld.links){
-  if(!fogAt(link.x,link.y))continue;
-  const locked=gatesOn()&&link.to>gMax,px=x+link.x*scale,py=y+link.y*scale;
-  brush.strokeStyle=locked?'#ff7370':'#b8e4a6';brush.lineWidth=2;
+  if(!mapKnown(link.x,link.y))continue;
+  const locked=!worldZoneOpen(link.to)||!worldZoneOpen(link.from),px=x+link.x*scale,py=y+link.y*scale;
+  brush.strokeStyle=locked?'#caa8e6':'#b8e4a6';brush.lineWidth=2;
   brush.strokeRect(px-4,py-4,8,8);
   if(labels&&locked){brush.fillStyle='#ffb39e';brush.font='bold 11px system-ui';brush.textAlign='center';brush.fillText('Versiegelt',px,py-9)}
  }
@@ -6669,14 +6972,14 @@ function invWireSlots(){
  invMarkTargets();
 }
 var invST='eq';function invSub(k){invST=k;const w=document.querySelector('#inv .iwin');if(!w)return;w.dataset.st=k;for(const b of w.querySelectorAll('.isub button')){const on=b.dataset.st===k;b.classList.toggle('on',on);b.setAttribute('aria-selected',on)}const c=w.querySelector('.icols');if(c)c.scrollTop=0}
-const INV_RES_GROUPS=[['ring','Ringe'],['amulet','Amulette'],['chest','Brust'],['legs','Beine'],['feet','Schuhe'],['head','Kopf'],['belt','Gürtel'],['off','Zweithand'],['other','Sonstiges'],['free','Freie Plätze']];
+const INV_RES_GROUPS=[['ring','Ringe'],['amulet','Amulette'],['chest','Brust'],['legs','Beine'],['feet','Schuhe'],['head','Kopf'],['belt','Gürtel'],['off','Zweithand'],['other','Sonstiges']];
 const invReserveOrder=new WeakMap();
 let invDetail='cmp';
 function invDetailTab(tab){invDetail=tab;invRender()}
 let invReserveFilter='';
 function invReserveGroups(){
  const groups=new Map(INV_RES_GROUPS.map(([kind,label])=>[kind,{kind,label,indices:[]}]));
- for(const [i,it] of GR.res.entries())(groups.get(it?gKind(it):'free')||groups.get('other')).indices.push(i);
+ for(const [i,it] of GR.res.entries())if(it)(groups.get(gKind(it))||groups.get('other')).indices.push(i);
  const order=invReserveOrder.get(GR);
  for(const group of groups.values()){
   const manual=order?.get(group.kind)||[];
@@ -6687,24 +6990,21 @@ function invReserveGroups(){
 }
 function invReserveHtml(){
  const moving=invMove||invDrag,groups=moving?.reserve||invReserveGroups();
- const filter=invMove?'':invReserveFilter;
+ const filter=moving?'':invReserveFilter;
  const visible=INV_RES_GROUPS
-  .filter(([kind])=>(!filter||filter===kind)&&(TOUCH||!['other','free'].includes(kind)||filter||groups.some(g=>g.kind===kind)))
+  .filter(([kind])=>(!filter||filter===kind)&&(kind!=='other'||groups.some(g=>g.kind===kind)))
   .map(([kind,label])=>groups.find(g=>g.kind===kind)||{kind,label,indices:[]});
  const occupied=GR.res.filter(Boolean).length;
- const shared=GR.res.length-occupied;
+ const shared=GR.res.length-occupied,free=GR.res.indexOf(null);
  return `<div class="ires-head"><h3>Reserve <small>${occupied}/${GR.res.length}</small></h3>
  <select id="invReserveFilter" aria-label="Reserve filtern" ${moving?'disabled':''} onchange="invReserveFilter=this.value;invRender()">
  <option value="">Alle</option>${INV_RES_GROUPS.map(([k,label])=>`<option value="${k}"${k===filter?' selected':''}>${label}</option>`).join('')}</select></div>
  <p class="ires-capacity-note">${shared} gemeinsame Plätze frei · höchstens ${GEAR_RESERVE_PER_KIND} pro Typ</p>
- <div class="ires-groups">${visible.map(({kind,label,indices})=>{
- const free=kind==='free',remaining=Math.max(0,GEAR_RESERVE_PER_KIND-indices.length);
- const markers=free?'':Array.from({length:remaining},(_,i)=>
-  `<span class="ires-capacity" data-res-capacity="${i<shared?'available':'unavailable'}" aria-hidden="true">${i<shared?'·':'–'}</span>`).join('');
- return `<section class="ires-group" data-res-group="${kind}" aria-label="${label}"><h4>${label}${free?'':` <small>${indices.length}/${GEAR_RESERVE_PER_KIND}</small>`}</h4>
- ${kind!=='free'&&indices.length>GEAR_RESERVE_PER_KIND?'<p class="ihint">Altbestand. Teile zum Anlegen oder Zerlegen auswählen.</p>':''}
- <div class="irow">${indices.map(i=>invSlotHtml({src:'res',i},'Platz '+(i+1),'·')).join('')}${markers}</div></section>`;
- }).join('')}</div>`;
+ ${free>=0?`<button type="button" class="ires-deposit" data-inv-slot="res:${free}">In Reserve ablegen</button>`:''}
+ <div class="ires-groups">${visible.map(({kind,label,indices})=>
+ `<section class="ires-group" data-res-group="${kind}" aria-label="${label}"><h4>${label} <small>${indices.length}/${GEAR_RESERVE_PER_KIND}</small></h4>
+ ${indices.length>GEAR_RESERVE_PER_KIND?'<p class="ihint">Altbestand. Teile zum Anlegen oder Zerlegen auswählen.</p>':''}
+ ${indices.length?`<div class="irow">${indices.map(i=>invSlotHtml({src:'res',i},'Platz '+(i+1),'·')).join('')}</div>`:''}</section>`).join('')}</div>`;
 }
 function gSetDeltaHtml(pv){
  return [...new Set([...Object.keys(pv.setsBefore),...Object.keys(pv.setsAfter)])].map(k=>{
@@ -7524,13 +7824,17 @@ function drawStandardBoundaries(cx,cy){
  const {size,step,zones}=standardWorld;
  const left=Math.max(0,Math.floor(cx/step)-1),right=Math.min(size-1,Math.floor((cx+WW)/step)+1);
  const top=Math.max(0,Math.floor(cy/step)-1),bottom=Math.min(size-1,Math.floor((cy+H)/step)+1);
- ctx.save();ctx.strokeStyle='#ff6969';ctx.lineWidth=7;ctx.setLineDash([25,15]);ctx.beginPath();
+ const natural=!!standardWorld.progression;
+ ctx.save();ctx.strokeStyle=natural?'#b392cc35':'#ff6969';ctx.lineWidth=natural?26:7;
+ if(!natural)ctx.setLineDash([25,15]);ctx.beginPath();
  for(let row=top;row<=bottom;row++)for(let col=left;col<=right;col++){
-  const index=row*size+col,x=col*step-cx,y=row*step-cy,open=zones[index]<=gMax;
-  if(col+1<size&&open!==(zones[index+1]<=gMax)){ctx.moveTo(x+step,y);ctx.lineTo(x+step,y+step)}
-  if(row+1<size&&open!==(zones[index+size]<=gMax)){ctx.moveTo(x,y+step);ctx.lineTo(x+step,y+step)}
+  const index=row*size+col,x=col*step-cx,y=row*step-cy,open=worldZoneOpen(zones[index]);
+  if(col+1<size&&open!==worldZoneOpen(zones[index+1])){ctx.moveTo(x+step,y);ctx.lineTo(x+step,y+step)}
+  if(row+1<size&&open!==worldZoneOpen(zones[index+size])){ctx.moveTo(x,y+step);ctx.lineTo(x+step,y+step)}
  }
- ctx.stroke();ctx.restore();
+ ctx.stroke();
+ if(natural){ctx.strokeStyle='#d5b9ef95';ctx.lineWidth=3;ctx.setLineDash([9,17]);ctx.stroke()}
+ ctx.restore();
 }
 function draw(){ctx.setTransform(ZOOMZ*DPR,0,0,ZOOMZ*DPR,0,0);if(state==='menu'){drawMenuFrame();return}
  menuFrameKey='';
@@ -7538,10 +7842,14 @@ function draw(){ctx.setTransform(ZOOMZ*DPR,0,0,ZOOMZ*DPR,0,0);if(state==='menu')
  ctx.fillStyle='#050505';ctx.fillRect(0,0,WW,H);
  const D25=g25(),D25G=D25&&fxLvl<2,vis=(x,y,r)=>x+r>cx&&x-r<cx+WW&&y+r>cy&&y-r<cy+H,dP=(x,y)=>Math.hypot(p.x-x,p.y-y);
  if(area==='world'){const T=80;
+  if(standardWorld?.progression){
+   ctx.save();drawStandardMapBase(ctx,-cx,-cy,WORLD);ctx.restore();
+  }
   for(let i=Math.floor(cx/T);i<=Math.floor((cx+WW)/T);i++)for(let j=Math.floor(cy/T);j<=Math.floor((cy+H)/T);j++){
    const x=i*T,y=j*T;if(x<0||y<0||x>=WORLD||y>=WORLD)continue;const z=zoneAt(x+40,y+40);
    const terrain=standardWorld?.terrain[worldCell(x+40,y+40)]||0;
-   ctx.fillStyle=STANDARD_TERRAIN_COLORS[terrain]||ZC[z];ctx.fillRect(x-cx,y-cy,T+1,T+1);const h=((i*73856093)^(j*19349663))>>>0;if(D25){const n=Math.sin(i*.55+j*.21)+Math.sin(j*.47-i*.13);ctx.fillStyle=n>0?`rgba(255,255,230,${n*.02})`:`rgba(0,0,0,${-n*.028})`;ctx.fillRect(x-cx,y-cy,T+1,T+1)}
+   if(!standardWorld?.progression){ctx.fillStyle=STANDARD_TERRAIN_COLORS[terrain]||ZC[z];ctx.fillRect(x-cx,y-cy,T+1,T+1)}
+   const h=((i*73856093)^(j*19349663))>>>0;if(D25){const n=Math.sin(i*.55+j*.21)+Math.sin(j*.47-i*.13);ctx.fillStyle=n>0?`rgba(255,255,230,${n*.02})`:`rgba(0,0,0,${-n*.028})`;ctx.fillRect(x-cx,y-cy,T+1,T+1)}
    if(terrain===1||terrain===2)continue;
    if(h%3==0&&pixOn())pxGround(z,x-cx,y-cy,h);else if(h%3==0&&D25&&z<5)decoG(z,x-cx,y-cy,h);else if(h%3==0){ctx.fillStyle=ZD[z];
     if(z==6)ctx.fillRect(x-cx+h%76,y-cy+(h>>>8)%76,2,2);
@@ -7559,10 +7867,10 @@ function draw(){ctx.setTransform(ZOOMZ*DPR,0,0,ZOOMZ*DPR,0,0);if(state==='menu')
   for(const po of portals)if(po.type==='treasure'&&mode!=='sandbox'){const d=dP(po.x,po.y);if(d<70)drawPortal(po.x-cx,po.y-cy,'#ffcc33','💰 Schatzraum');else if(d<260&&fxLvl<2){ctx.globalAlpha=(1-d/260)*.5*(.6+.4*Math.sin(time*5));star(po.x-cx,po.y-cy,18,6,4,'#fc3',time*2);ctx.globalAlpha=1}}
   for(const po of portals)if((po.type!=='treasure'||mode==='sandbox')&&vis(po.x,po.y,60)){
    const color=po.type==='dungeon'?'#ff3366':po.type==='prison'?'#aa66ff':'#ffcc33';
-   const name=dungeonPortalTitle(po)+(dungeonPaused.has(po.dungeonId)?' · pausiert':'');
+   const name=(po.progression?'Wegdungeon · ':'')+dungeonPortalTitle(po)+(dungeonPaused.has(po.dungeonId)?' · pausiert':'');
    drawPortal(po.x-cx,po.y-cy,color,name+' · '+ZN[po.z]);
   }
-  if(playRule('worldEndgame'))for(const r of RLM)if(vis(r.x,r.y,120)){const ok=mode==='sandbox'||r.req();circle(r.x-cx,r.y-cy,70+Math.sin(time*3)*6,r.c[2]+'33');drawPortal(r.x-cx,r.y-cy,r.c[2],`${r.n}${ok?(realmDone[r.k]?' ✔':''):' 🔒 '+r.rq}`)}
+  if(playRule('worldEndgame'))for(const r of RLM)if(vis(r.x,r.y,120)){const ok=realmAccessOpen(r);circle(r.x-cx,r.y-cy,70+Math.sin(time*3)*6,r.c[2]+'33');drawPortal(r.x-cx,r.y-cy,r.c[2],`${r.n}${ok?(realmDone[r.k]?' ✔':''):' 🔒 '+r.rq}`)}
   if(merchant&&figOn()&&vis(merchant.x,merchant.y,130))drawMerchant(merchant.x-cx,merchant.y-cy);else if(merchant&&vis(merchant.x,merchant.y,90)){const x=merchant.x-cx,y=merchant.y-cy;ctx.fillStyle='#7a3';ctx.beginPath();ctx.moveTo(x-55,y+30);ctx.lineTo(x,y-50);ctx.lineTo(x+55,y+30);ctx.closePath();ctx.fill();
    ctx.fillStyle='#fd6';ctx.beginPath();ctx.moveTo(x-30,y+30);ctx.lineTo(x,y-50);ctx.lineTo(x+30,y+30);ctx.closePath();ctx.fill();circle(x,y+12,13,'#c96');circle(x,y+3,9,'#fca');circle(x+3,y+1,2,'#000');
    ctx.fillStyle='#fd6';ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillText('🛒 Händler',x,y-60)}
@@ -7581,7 +7889,7 @@ function draw(){ctx.setTransform(ZOOMZ*DPR,0,0,ZOOMZ*DPR,0,0);if(state==='menu')
   if(ngPortal&&vis(ngPortal.x,ngPortal.y,60))drawPortal(ngPortal.x-cx,ngPortal.y-cy,'#66ffff',`🔁 Zyklus ${cycle+1}`);
   if(standardWorld&&gatesOn()&&gMax<6){
    drawStandardBoundaries(cx,cy);
-   for(const link of standardWorld.links)if(link.to===gMax+1&&vis(link.x,link.y,70)){
+   for(const link of standardWorld.links)if(worldZoneOpen(link.from)!==worldZoneOpen(link.to)&&vis(link.x,link.y,70)){
     const x=link.x-cx,y=link.y-cy;
     ctx.fillStyle='#ffae91';ctx.textAlign='center';ctx.font='bold 14px system-ui';ctx.fillText('Versiegelter Übergang',x,y-28);
    }
@@ -7703,11 +8011,11 @@ function hud(){
 }
 const MAP_FILTERS={goals:true,services:true,dungeons:true};
 const mapLayer=(big,key)=>!big||MAP_FILTERS[key];
-function drawMap(mx,my,Mm,big){const s=Mm/WORLD,k=big?2.2:1,fo=(x,y)=>!fogOn()||fogAt(x,y);
+function drawMap(mx,my,Mm,big){const s=Mm/WORLD,k=big?2.2:1,uncovered=sandboxMapOpen(),fo=(x,y)=>uncovered||!fogOn()||fogAt(x,y);
  ctx.save();ctx.beginPath();ctx.rect(mx,my,Mm,Mm);ctx.clip();ctx.fillStyle=ZC[6];ctx.fillRect(mx,my,Mm,Mm);
  if(standardWorld)drawStandardMapBase(ctx,mx,my,Mm);
  else for(let i=5;i>=0;i--)circle(mx+Mm/2,my+Mm/2,ZR[i]*s,ZC[i]);
- if(fogOn()){ctx.imageSmoothingEnabled=!standardWorld;ctx.drawImage(fogCv,mx,my,Mm,Mm)}
+ if(!uncovered&&fogOn()){ctx.imageSmoothingEnabled=!standardWorld;ctx.drawImage(fogCv,mx,my,Mm,Mm)}
  if(standardWorld){if(mapLayer(big,'goals'))drawStandardMapLinks(ctx,mx,my,s,big)}
  else if(gatesOn()&&gMax<6){ctx.strokeStyle='#f44';ctx.lineWidth=2*k;ctx.setLineDash([4*k,3*k]);ctx.beginPath();ctx.arc(mx+Mm/2,my+Mm/2,ZR[gMax]*s,0,TAU);ctx.stroke();ctx.setLineDash([])}
  if(big&&standardWorld){ctx.font='bold 14px system-ui';ctx.textAlign='center';ctx.fillStyle='#fffc';
@@ -7723,8 +8031,9 @@ function drawMap(mx,my,Mm,big){const s=Mm/WORLD,k=big?2.2:1,fo=(x,y)=>!fogOn()||
  if(mapLayer(big,'services')&&merchant&&mapKnown(merchant.x,merchant.y)){ctx.fillStyle='#7f3';ctx.fillRect(mx+merchant.x*s-4*k,my+merchant.y*s-4*k,8*k,8*k)}
  for(const w of wheels)if(!w.used&&fo(w.x,w.y))circle(mx+w.x*s,my+w.y*s,2.5*k,'#fc3');
  if(mapLayer(big,'goals')&&area==='world')for(const e of enemies)if(e.bounty&&mapKnown(e.x,e.y))star(mx+e.x*s,my+e.y*s,6*k,2.5*k,5,'#fd3',time);
- if(mapLayer(big,'dungeons'))for(const po of portals)if(fo(po.x,po.y)&&(po.type!=='treasure'||mode==='sandbox')){ctx.fillStyle=po.type==='dungeon'?'#f36':po.type==='prison'?'#a6f':'#fc3';ctx.fillRect(mx+po.x*s-3*k,my+po.y*s-3*k,6*k,6*k)}
- for(const h of hidden){if(h.rev&&mapKnown(h.x,h.y))star(mx+h.x*s,my+h.y*s,6*k,2.5*k,4,'#fff',time*2);else if(h.area&&mapKnown(h.area.x,h.area.y)){ctx.strokeStyle=`rgba(255,255,255,${.4+.3*Math.sin(time*3)})`;ctx.lineWidth=1.5;ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(mx+h.area.x*s,my+h.area.y*s,Math.max(6*k,450*s),0,TAU);ctx.stroke();ctx.setLineDash([])}}
+ if(mapLayer(big,'dungeons'))for(const po of portals)if(fo(po.x,po.y)&&(po.type!=='treasure'||uncovered||mode==='sandbox')){ctx.fillStyle=po.type==='dungeon'?'#f36':po.type==='prison'?'#a6f':'#fc3';ctx.fillRect(mx+po.x*s-3*k,my+po.y*s-3*k,6*k,6*k)}
+ for(const h of hidden){if((h.rev||uncovered&&!h.got)&&mapKnown(h.x,h.y))star(mx+h.x*s,my+h.y*s,6*k,2.5*k,4,'#fff',time*2);else if(h.area&&mapKnown(h.area.x,h.area.y)){ctx.strokeStyle=`rgba(255,255,255,${.4+.3*Math.sin(time*3)})`;ctx.lineWidth=1.5;ctx.setLineDash([3,3]);ctx.beginPath();ctx.arc(mx+h.area.x*s,my+h.area.y*s,Math.max(6*k,450*s),0,TAU);ctx.stroke();ctx.setLineDash([])}}
+ if(uncovered&&mapLayer(big,'dungeons')&&secretP)star(mx+secretP.x*s,my+secretP.y*s,7*k,3*k,4,'#f8f',time);
  if(mapLayer(big,'goals'))for(const m of minis)if(!m.dead&&fo(m.x,m.y))star(mx+m.x*s,my+m.y*s,6*k,3*k,4,'#fa3');
  if(mapLayer(big,'services')&&temple&&fo(temple.x,temple.y)){ctx.fillStyle=blessed?'#fff7a0':'#cb9';ctx.fillRect(mx+temple.x*s-4*k,my+temple.y*s-4*k,8*k,8*k)}
  if(mapLayer(big,'dungeons')&&ngPortal&&mapKnown(ngPortal.x,ngPortal.y))circle(mx+ngPortal.x*s,my+ngPortal.y*s,5*k,'#6ff');
@@ -7881,15 +8190,28 @@ function worldSaveValid(run,profileId){
    run.secretShard&&!collected.includes('splitter-geheimkammer'))return false;
  const model=readWorldModel(info,run.mode);
  if(!model)return false;
+ if(model.progression){
+  if(run.p.x>=WORLD||run.p.y>=WORLD||!ks1Keys(info.progress,['guardian','dungeon'])||
+    typeof info.progress.guardian!=='boolean'||typeof info.progress.dungeon!=='boolean'||
+    !Array.isArray(run.arts)||run.arts.length!==3)return false;
+  const mask=worldProgressMask(run.p.lvl,info.progress,run.arts,run.forged);
+  if((run.cycle||1)===1&&(!(mask&(1<<model.zones[worldCell(run.p.x,run.p.y)]))||
+     run.arts.some((found,i)=>found&&!(mask&(1<<(3+i))))||run.forged&&!(mask&64)))return false;
+ }
  const ids=new Set();
+ let designated=0;
  for(const portal of run.portals){
   if(!isWorldPoint(portal)||portal.y>=WORLD||typeof portal.id!=='string'||!/^portal-(0|[1-9][0-9]*)$/.test(portal.id)||
     ids.has(portal.id)||!saveInt(Number(portal.id.slice(7)),0,info.portalSequence-1)||
     model.zones[worldCell(portal.x,portal.y)]!==portal.z||
     !['dungeon','prison','treasure'].includes(portal.type))return false;
   ids.add(portal.id);
+  if(portal.progression!=null){
+   if(portal.progression!==true||!model.progression||portal.z!==model.progression.dungeonZone||portal.type!=='dungeon'||portal.mini)return false;
+   designated++;
+  }
  }
- return true;
+ return designated<=1&&(!model.progression||info.progress.dungeon||designated===1);
 }
 function dungeonSaveValid(run,profileId){
  const stored=run.dungeonState,portals=run.portals||[];
@@ -7962,6 +8284,8 @@ function ks1RunValid(run,profileId=activeSaveProfile.id){
   saveInt(run.p.lvl,1)&&run.p.hp>=0&&run.p.next>0&&run.p.xp>=0&&run.time>=0&&
   (run.wid==null&&run.w==null||ks1WeaponRef(run))&&
   (run.arid==null&&(run.ar==null||run.ar===-1)||ks1EquipmentRef(run.arid,run.ar,aById,aFind))&&
+  (run.ally?.spec==null||profileId==='standard'&&Object.hasOwn(ALLY,run.ally.t)&&saveInt(run.ally.lvl,10,40)&&
+   ALLY_SPECIALIZATIONS[run.ally.t]?.some(option=>option.id===run.ally.spec))&&
   Array.isArray(run.hist)&&run.hist.every(name=>typeof name==='string')&&
   Array.isArray(run.dead)&&run.dead.every(id=>saveInt(id,0))&&lists.every(key=>run[key]==null||Array.isArray(run[key]))&&
   (run.zt==null||Array.isArray(run.zt)&&run.zt.every(zone=>Array.isArray(zone)&&zone.length&&zone.every(row=>
@@ -9346,6 +9670,7 @@ const invRenderUP=invRender;invRender=function(){invRenderUP();try{const r=$('in
 #inv .ires-head{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;margin-bottom:6px}
 #inv .ires-head h3{margin:0}#inv .ires-head small{color:#d4be98;font-weight:normal}
 #inv #invReserveFilter{min-height:44px;max-width:100%;border:1px solid #6a5a40;border-radius:6px;background:#1b140e;color:#ffe9bf;padding:4px 6px;font-size:16px}
+#inv .ires-deposit:not(.imove-target){display:none}
 #inv .ires-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:8px;align-items:start;align-content:start;min-height:77px;max-height:clamp(110px,43vh,380px);overflow:auto;overscroll-behavior:contain;padding:2px}
 #inv .ires-capacity-note{margin:0 0 7px;color:#dac6a3;font-size:11px}
 #inv .ires-group :is(button.islot,.ires-capacity){width:48px;height:48px}
@@ -9703,7 +10028,29 @@ const offerWeaponZ=offerWeapon;offerWeapon=function(w,resume,parked){offerWeapon
  bs.forEach(b=>{b.disabled=true;b.textContent='🔒 Ausrüsten (Götterbrecher gebunden)';b.title=BRKMSG});cur[1]=()=>{banner=BRKMSG;bannerT=2.5}}catch(_){}};
 // --- Ziele + Wegpunkte ---
 function zNear(list){let b=null,bd=1e18;for(const o of list){const d=(o.x-p.x)**2+(o.y-p.y)**2;if(d<bd){bd=d;b=o}}return b}
+function standardProgressTarget(){
+ if(!standardWorld?.progression||!gatesOn()||gMax>=6)return null;
+ const {guardianZone,dungeonZone}=standardWorld.progression;
+ if(p.lvl<5)return {t:'Erreiche Level 5 und erschließe zwei Wege'};
+ const choices=[];
+ if(!standardProgress.guardian)choices.push({...worldAnchor('gebietswaechter',guardianZone,9),n:'Gebietswächter'});
+ if(!standardProgress.dungeon){
+  const portal=portals.find(entry=>entry.progression);
+  if(portal)choices.push({...portal,n:'Wegdungeon'});
+ }
+ if(!standardProgress.guardian&&!standardProgress.dungeon){
+  return {...zNear(choices),t:`Wahl · Wächter in ${ZN[guardianZone]} oder Dungeon in ${ZN[dungeonZone]}`};
+ }
+ const reachable=minis.filter(m=>!arts[m.idx]&&worldZoneOpen(m.z));
+ for(const m of reachable){
+  const item=artDrops.find(a=>!a.got&&a.idx===m.idx);
+  const point=item||m;choices.push({...point,n:item?'Artefakt':MINI[m.idx].n.replace('⚜ ','')});
+ }
+ const next=zNear(choices);
+ return {...next,t:`Versiegelung lösen · ${arts.filter(Boolean).length}/3 Artefakte${next?.n?' · '+next.n:''}`};
+}
 function curGoal(){if(area!=='world'||!FULL()||mode==='sandbox'||mode==='bossrush'||mode==='endless')return null;
+ if(standardWorld?.progression&&gatesOn()&&gMax<6)return standardProgressTarget();
  const miniA=minis.filter(m=>!m.dead),artA=artDrops.filter(a=>!a.got);
  if(gatesOn()&&gMax<6){const g=GATES[gMax+1],o={t:`${g.d} (öffnet ${ZN[gMax+1]})`};
   if(gMax+1===3){const d=zNear(portals.filter(x=>x.type==='dungeon'));if(d){o.x=d.x;o.y=d.y;o.n='Dungeon'}}
@@ -9730,7 +10077,7 @@ const hudZ=hud;hud=function(){hudZ();try{if(state!=='play'||showMap||M.zgOff)ret
 // --- Große Karte: Legende, Beschriftungen, Ziel ---
 const MAP_LEGEND=[['■','#7f3','Händler / Schmied'],['■','#fc3','Gold-/Boss-Truhe'],['■','#ccd','Truhe'],['■','#555','verschlossene Truhe'],['■','hsl(280,90%,65%)','Ultra-Truhe'],['■','#f36','Dungeon-Portal'],['■','#a6f','Gefängnis-Portal'],
  ['✦','#fa3','Artefaktwächter'],['●','#f0f','Endboss-Höhle (blinkt)'],['■','#cb9','Tempel'],['●','#fc3','Glücksrad'],['●','#e22','Pakt-Schrein'],['▪','#c6f','Schrein'],['★','#fd3','Kopfgeld-Ziel'],['◆','#6cf','Reich (Portal)'],['◯','#ffd34a','dein aktuelles Ziel']];
-const drawMapZ=drawMap;drawMap=function(mx,my,Mm,big){drawMapZ(mx,my,Mm,big);if(!big)return;try{const s=Mm/WORLD,k=2.2,fo=(x,y)=>!fogOn()||fogAt(x,y);
+const drawMapZ=drawMap;drawMap=function(mx,my,Mm,big){drawMapZ(mx,my,Mm,big);if(!big)return;try{const s=Mm/WORLD,k=2.2,fo=(x,y)=>sandboxMapOpen()||!fogOn()||fogAt(x,y);
  const lab=(x,y,t,c)=>{ctx.font='bold 11px system-ui';ctx.textAlign='left';const X=mx+x*s+9,Y=my+y*s+4;ctx.lineWidth=3;ctx.strokeStyle='#000c';ctx.strokeText(t,X,Y);ctx.fillStyle=c||'#fff';ctx.fillText(t,X,Y)};
  ctx.save();ctx.beginPath();ctx.rect(mx,my,Mm,Mm);ctx.clip();
  if(mapLayer(big,'services')&&standardWorld&&hunter&&mapKnown(hunter.x,hunter.y))lab(hunter.x,hunter.y,'Jäger','#bad987');
@@ -9741,7 +10088,7 @@ const drawMapZ=drawMap;drawMap=function(mx,my,Mm,big){drawMapZ(mx,my,Mm,big);if(
  if(mapLayer(big,'goals'))for(const L of lairs)if(!L.dead&&fo(L.x,L.y))lab(L.x,L.y,(L.def.name||'Endboss').replace(/[^A-Za-zÄÖÜäöüß ,]/g,'').trim().slice(0,26)+(L.idx<=4&&breakerReq()&&!W.breaker?' 🔒':''),'#f9f');
  if(mapLayer(big,'dungeons'))for(const po of portals)if(fo(po.x,po.y)&&(po.type==='dungeon'||po.type==='prison'))
   lab(po.x,po.y,dungeonPortalTitle(po)+(dungeonPaused.has(po.dungeonId)?' · pausiert':''),po.type==='dungeon'?'#f8a':'#c9f');
- if(mapLayer(big,'dungeons')&&playRule('worldEndgame'))for(const r of RLM)if(mapKnown(r.x,r.y))lab(r.x,r.y,r.n+(r.req&&!r.req()?' 🔒':''),r.c[2]);
+ if(mapLayer(big,'dungeons')&&playRule('worldEndgame'))for(const r of RLM)if(mapKnown(r.x,r.y))lab(r.x,r.y,r.n+(!realmAccessOpen(r)?' 🔒':''),r.c[2]);
  const g=mapLayer(big,'goals')?curGoal():null;if(g&&g.x!=null&&mapKnown(g.x,g.y)){const X=mx+g.x*s,Y=my+g.y*s,pr=10+4*Math.sin(time*5);ctx.strokeStyle='#ffd34a';ctx.lineWidth=3;ctx.beginPath();ctx.arc(X,Y,pr,0,TAU);ctx.stroke();
   ctx.setLineDash([6,5]);ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(mx+p.x*s,my+p.y*s);ctx.lineTo(X,Y);ctx.stroke();ctx.setLineDash([])}
  ctx.restore();
@@ -9912,6 +10259,15 @@ const renderMenuSH=renderMenu;renderMenu=function(){renderMenuSH();try{const s=$
 #classes .item.cls{width:auto!important;margin:0!important;font-size:13px}
 #allyshop{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px;width:100%;max-width:1200px}
 #allyshop .item{width:auto!important;margin:0!important}#allyshop .atr{margin-top:6px;padding:6px;border-radius:8px;background:#0006;font-size:12px}
+.companion-card .companion-header{display:flex;align-items:center;gap:8px;min-height:44px}
+.companion-card .companion-sprite{width:44px;height:44px;image-rendering:pixelated;object-fit:contain;flex:none;border-radius:7px;background:#101421}
+.companion-card .companion-role,.companion-card .companion-status{color:#d8b886;font-size:.85em}
+.companion-card .companion-steps{display:grid;gap:3px;padding:0;margin:0;list-style:none}
+.companion-card .companion-steps li{font-size:.87em;color:#dad2c5;line-height:1.28}
+.companion-card .ally-recommendations{display:grid;gap:2px;color:#d4deff}
+.companion-card .ally-recommendations strong{font-size:.88em;color:#ede0ca}
+#menu #petBox>.companion-card{display:flex;flex-direction:column;text-align:left;gap:6px}
+#menu #petBox>.companion-card>button{margin-top:auto}
 #allyshop .atr .mp{display:flex;gap:3px;margin:4px 0}#allyshop .atr .mp i{flex:1;height:6px;border-radius:3px;background:#2c2620}#allyshop .atr .mp i.on{background:linear-gradient(90deg,#ffd34a,#ff9a1f)}
 #petBox{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px;max-width:1200px}#petBox>b,#petBox>small:first-of-type{grid-column:1/-1}
 #petBox .pet{background:#0006;border:1px solid #6a4f2c;border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:5px;font-size:12px}#petBox .pet button{margin:0}
@@ -10066,8 +10422,7 @@ addEventListener('pointerup',e=>{
  }
  if(point.pin||!sandboxToolsAllowed()||area!=='world')return;
  const[wx,wy]=mzWorld(F,x,y);
- p.x=clamp(wx,40,WORLD-40);p.y=clamp(wy,40,WORLD-40);p.inv=1;reveal(p.x,p.y,1300);
- banner='🌀 Teleportiert!';bannerT=1.5;kmGo(null)
+ if(sbxTeleport({x:wx,y:wy}))kmGo(null)
 },{capture:true});
 addEventListener('pointercancel',e=>mzP.delete(e.pointerId),{capture:true});
 addEventListener('blur',()=>mzP.clear());
@@ -10171,10 +10526,15 @@ const hitPlayerC=hitPlayer;hitPlayer=function(dmg,src,nm){const h0=p.hp;const r=
 // --- Begleiter-Synergien ---
 const ASYN={nekro:['untot','+25% Begleiter-Schaden',()=>{S.allyDmg*=1.25}],waldlaeufer:['wolf','+10% Tempo, Wolf +15%',()=>{S.spd*=1.1;S.allyDmg*=1.15}],magier:['irrlicht','+1 Feuerball',()=>{S.fire+=1}],paladin:['fee','+1,5 HP/s',()=>{S.regen+=1.5}],
  krieger:['golem','−6% erlittener Schaden',()=>{S.dr+=.06}],berserk:['wolf','+8% Angriffstempo',()=>{S.atk/=1.08}],assassine:['irrlicht','+6% Krit',()=>{S.crit+=.06}],blutmagier:['untot','+3% Lebensraub',()=>{S.ls+=.03}],ewiger:['fee','+15% Ulti-Ladetempo',()=>{S.ultGain*=1.15}]};
+const ASYN_ADDED={berserk:['blutbestie','+10% Begleiter-Schaden',()=>{S.allyDmg*=1.1}],waldlaeufer:['sturmfalke','+5 Prozentpunkte Krit-Chance',()=>{S.crit+=.05}],blutmagier:['blutgeist','+2 Prozentpunkte Lebensraub',()=>{S.ls+=.02}]};
+function allyClassAffinity(id,cls){return [ASYN[cls],ASYN_ADDED[cls]].find(affinity=>affinity?.[0]===id)}
+function allyRecommendations(id){return CLS.flatMap(hero=>{
+ const affinity=allyClassAffinity(id,hero.k);return affinity?[{hero:hero.n,bonus:affinity[1]}]:[];
+})}
 // --- Schätze 1–4 ---
 const TBON={1:.5,2:.25,3:.15,4:.1};
 const applyGearC=applyGear;applyGear=function(){applyGearC();try{if(GR&&GR.tB)S.dmg*=1+GR.tB;if(GR&&GR.tRev&&mode!=='hardcore')S.revive+=1;
- if(S.soulC)S.dmg*=1+Math.min(.4,.02*Math.floor((kills||0)/100));const a=ally&&CL&&ASYN[CL.k];if(a&&ally.t===a[0])a[2]()}catch(_){}};
+ if(S.soulC)S.dmg*=1+Math.min(.4,.02*Math.floor((kills||0)/100));const a=ally&&CL&&allyClassAffinity(ally.t,CL.k);if(a)a[2]()}catch(_){}};
 const startRunC=startRun;startRun=function(md,clsKey,sv,slot){AUQ.length=0;AUQT=0;AUCT=0;
  const r=startRunC.apply(this,arguments);try{if(!sv&&FULL()&&mode!=='sandbox'&&GR){
   const random=standardWorld?mulberry32(standardWorld.seed^0xb00bdf5e):runRandom,n=1+Math.floor(random()*4);
@@ -10199,7 +10559,7 @@ const killC=kill;kill=function(e){const was=e&&e.killed;const r=killC.apply(this
  if(S.chainX&&runRandom()<Math.min(.8,S.chainX)&&!e.chx){explode(e.x,e.y,90,D()*1.5)}
  if(WE.k==='blut'&&worldEventsOn())p.xp+=(e.xp||1)*S.xpMul;
  if(WE.k==='gold'&&worldEventsOn()){const g=e.boss?25:e.elite?3:1;earnRunSouls(g);txt(e.x,e.y-20,'+'+g+' 👻','#ffd34a',13)}}}catch(_){}return r};
-const takeAllyC=takeAlly;takeAlly=function(t,lvl,quiet){const r=takeAllyC.apply(this,arguments);try{rebuild();const a=CL&&ASYN[CL.k];if(a&&a[0]===t&&!quiet)setTimeout(()=>{banner=`🤝 Begleiter-Synergie: ${a[1]}`;bannerT=3.5},1800)}catch(_){}return r};
+const takeAllyC=takeAlly;takeAlly=function(t,lvl,quiet){const r=takeAllyC.apply(this,arguments);if(r===false)return false;try{rebuild();const a=CL&&allyClassAffinity(t,CL.k),companion=ally;if(a&&!quiet)setTimeout(()=>{if(state==='play'&&ally===companion){banner=`🤝 Begleiter-Synergie: ${a[1]}`;bannerT=3.5}},1800)}catch(_){}return r};
 const hudC=hud;hud=function(){hudC();try{if(state!=='play'||showMap||!worldEventsOn())return;ctx.save();
  if(WE.k==='blut'){ctx.fillStyle='rgba(120,0,0,.13)';ctx.fillRect(0,0,WW,H)}
  if(WE.k==='gold'){ctx.fillStyle='rgba(255,215,80,.85)';for(let i=0;i<60;i++){const x=(i*173.3+time*30)%WW,y=(i*97.1+time*(160+i%5*30))%H;ctx.fillRect(x,y,3,5)}}
@@ -10969,6 +11329,11 @@ combatHud.querySelector('.hud-menu').onclick=e=>{
  if(t==='help'){
   hudHelp.querySelector('div').textContent=TOUCH?'Links ziehen: Bewegen. Rechts ziehen: Zielen und angreifen. Die Aktionsknöpfe lösen Dash, Ulti und Himmelszorn aus. Zum Trinken einen Gürtelplatz antippen. Bei Händlern und Portalen erscheint eine Aktion zum Antippen.':
    'WASD / Pfeile: Bewegen · Maus: Zielen und angreifen · Leertaste: Dash · Q: Ulti · E / R: Himmelszorn · F: Auto-Angriff · G: Interagieren · I: Inventar · Tab: Fähigkeiten · M: Karte · P / Esc: Pause · 1–6 / Umschalt+1–6: Gürtel · V: Effekte · N: Schadenszahlen · L: Ton'+(sandboxToolsAllowed()?' · B: Sandbox':'');
+  const actionList=document.createElement('ul');
+  for(const a of hudActions()){
+   const row=document.createElement('li');row.textContent=a.name+' · '+a.status+' — '+a.desc;actionList.append(row);
+  }
+  hudHelp.querySelector('div').append(actionList);
   hudHelp.showModal();paused=true;mouse.down=false;hudPausedForHelp=true;return;
  }
  kmGo(t);
@@ -11210,10 +11575,12 @@ function updateCombatHud(){
   b.classList.toggle('rdy',mobile&&a.id==='ult'&&a.ready);
   const cooling=mobile&&(a.id==='dash'?(sample?0:p.dashCd)>0:a.id==='spec'&&(sample?8:specCd)>0);
   b.classList.toggle('cd',cooling);
-  if(mobile)setTouchActionFace(b,a.icon,a.id==='ult'?'Ulti':a.id==='dash'?'Dash':cooling?a.status:'Spezial');
-  else{
-   const caption=a.icon+' '+(a.id==='dash'?'Dash':a.key),mark=caption+'|'+a.status;
-   if(b.dataset.mark!==mark){b.dataset.mark=mark;b.replaceChildren(document.createTextNode(caption),Object.assign(document.createElement('small'),{textContent:a.status}))}
+  const caption=a.icon+(mobile?'':' '+a.key),mark=[caption,a.name,a.status].join('|');
+  if(b.dataset.mark!==mark){
+   b.dataset.mark=mark;
+   const icon=document.createElement('span'),name=document.createElement('b'),status=document.createElement('small');
+   icon.textContent=caption;icon.setAttribute('aria-hidden','true');name.textContent=a.name;status.textContent=a.status;
+   b.replaceChildren(icon,name,status);
   }
  }
  combatHud.querySelector('[data-menu=inv]').disabled=!sample&&!GR;
@@ -11292,7 +11659,8 @@ function leaveHudEditor(){
 .hud-side-goal progress{display:block;width:100%;height:.55em;margin:.27em 0;accent-color:#79ac67}
 .hud-actions{position:absolute;top:50%;transform:translateY(-50%);right:calc(var(--hud-right) + var(--hud-quest) + var(--hud-gap) * .5);display:grid;gap:.22em}
 #combatHud .hud-actions button{width:calc(clamp(58px,6.1vw,150px) * .65);min-height:calc(clamp(40px,4vw,108px) * .65);padding:.22em;font-size:max(10px,calc(1.12em * .65))}
-.hud-actions small{display:block;font-size:.81em}#combatHud button.ready{border-color:#d6ad61;color:#ffe5a0}
+.hud-actions small,.hud-actions button[data-action] b{display:block}
+.hud-actions small{font-size:.81em}.hud-actions button[data-action] b{max-width:100%;overflow-wrap:anywhere;line-height:1.04;font-size:.85em}#combatHud button.ready{border-color:#d6ad61;color:#ffe5a0}
 #combatHud .hud-interact{position:absolute;left:50%;top:calc(50% + 50px);transform:translateX(-50%);min-height:44px;padding:.3em .8em;border-color:#bc944f;color:#ffe4a8;font-size:max(12px,.9em)}
 .hud-progress,.hud-menu,.hud-controls{position:absolute;bottom:var(--hud-bottom)}
 .hud-progress{left:var(--hud-left);padding:.4em .64em;max-width:18vw;font-size:max(10px,calc(.94em * .65));color:#ffdc9b}
@@ -11316,6 +11684,7 @@ function leaveHudEditor(){
 #combatHud.hud-mobile .hud-actions button{position:absolute;box-sizing:content-box;appearance:none;min-height:0;padding:0;pointer-events:auto;touch-action:none;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;
  background:rgba(20,16,30,.45);border:2px solid rgba(255,255,255,.35);color:#fff;font:bold 10px system-ui;text-shadow:0 1px 2px #000;box-shadow:0 2px 8px #0006;opacity:var(--touch-action-opacity,1)}
 #combatHud.hud-mobile .hud-actions button span{font-size:20px;line-height:1}
+#combatHud.hud-mobile .hud-actions button[data-action] b{max-width:90%;font-size:8px}
 #combatHud.hud-mobile .hud-actions .rdy{border-color:#f6f;box-shadow:0 0 14px #f6f;background:rgba(160,60,200,.5)}
 #combatHud.hud-mobile .hud-actions .cd{opacity:calc(.45 * var(--touch-action-opacity,1))}
 #combatHud.hud-mobile .hud-actions :is(.on,[aria-pressed=true]){background:rgba(255,215,90,.45);border-color:#ffd75a}
@@ -11404,6 +11773,11 @@ function kmAbilityVitals(category){
  return {...effectValues[category],...Object.fromEntries(SNN.map(([k,label,format])=>[label,format(snap[k])]))};
 }
 function kmWireAbilityDetails(root){
+ for(const button of root.querySelectorAll('[data-ally-specialization]'))button.onclick=()=>{
+  if(chooseAllySpecialization(button.dataset.allySpecialization)){
+   if(invOpen)invRender();else kmRender();
+  }
+ };
  for(const d of root.querySelectorAll('.km-ability'))d.ontoggle=()=>{
   if(!d.open)return;
   const u=BYN[Object.keys(BYN)[Number(d.dataset.ability)]];
@@ -11419,22 +11793,64 @@ function kmWireAbilityDetails(root){
   }));
  };
 }
-function kmActiveCards(){
- return hudActions().map(a=>`<div class="kmC km-action" style="--rc:${a.ready?'#d6ad61':'#666'}"><b>${a.icon} ${a.name}</b><span>${TOUCH?'Touch':a.key==='␣'?'Leertaste':a.key} · ${a.status}</span><div>${a.desc}</div></div>`).join('');
+const ACTIVE_RUN_SKILLS=new Set([
+ 'Feuerball','Explosive Tode','Kettenblitz','Frostaura','Kreisende Klinge','Giftwolke','Schattenschritt','Skelettdiener',
+ 'Dornenpanzer','Schildgenerator','Schattenklinge','Erdbeben','Totenbeschwörung','Blitzgott','Zeitriss','Klingensturm',
+ 'Blutopfer','Seuche','Schattenklon','Felsspitzen','Meteoritensturm','Sturmkrone','Chronobrecher','Avatar des Sturms',
+ 'Phönix','Todesmal','Armee der Toten','Drachenodem','Ewiger Sturm','Eisiger Zorn','Schwarzes Loch','Ewiges Leben',
+ 'Apokalypse','Zorn des Zeus','Ägis','Göttliche Hand','Zeitschleife'
+]);
+function kmSourceSection(title,cards){return cards.length?`<h3 class="kmH2">${title}</h3><div class="kmG">${cards.join('')}</div>`:''}
+function kmEffectCard(name,description){return `<div class="kmC"><b>${name}</b><div>${description}</div></div>`}
+function kmCompanionCards(){
+ const companion=ally&&ALLY[ally.t];
+ if(!companion)return [];
+ const specializations=allySpecializations(ally);
+ const options=specializations.map(option=>ally.spec?option.id===ally.spec?`<div><b>${option.label}</b> · ${option.description}</div>`:'':
+  `<div><button type="button" data-ally-specialization="${option.id}">${option.label}</button><small>${option.description}</small></div>`).join('');
+ const affinity=allyClassAffinity(ally.t,CL.k);
+ return [kmEffectCard(`${companion.e} ${ANAME(ally)} · Stufe ${ally.lvl}`,`${companion.d}${affinity?`<div>Aktive Klassensynergie · ${affinity[1]}</div>`:''}${options}`)];
+}
+function kmGearEffectCards(){
+ const cards=[];
+ const fx=weaponEffects(W);
+ if(fx.length)cards.push(kmEffectCard(W.n,fx.join(' · ')));
+ for(const [id,count] of Object.entries(gSetCount())){
+  const def=gSetDef(id),bonuses=def.b.filter(([need])=>count>=need).map(([,label])=>label);
+  if((GSCLS[id]||[]).includes(CL.k))bonuses.push(`Klassenbonus · ${count*3} % Schaden`);
+  if(bonuses.length)cards.push(kmEffectCard(`${def.n} · ${count} Teile`,bonuses.join('<br>')));
+ }
+ for(const item of Object.values(GR.eq)){
+  const effect=item&&GFX[item.fx],unique=item&&gUniqueDef(item.u);
+  if(effect||unique)cards.push(kmEffectCard(gName(item),[effect?.[1],unique?.d].filter(Boolean).join('<br>')));
+ }
+ return cards;
 }
 function kmAbilHtml(cp){const names=Object.keys(lv).filter(n=>BYN[n]);
  const rar=n=>lvR[n]!=null?lvR[n]:(BYN[n].r||0);names.sort((a,b)=>rar(b)-rar(a)||a.localeCompare(b,'de'));
  const flt={all:'Alle',active:'Aktiv',passive:'Passiv',stat:'Werte-Boni',max:'Maximal'};
- const pass=names.filter(n=>!BYN[n].stat),stat=names.filter(n=>BYN[n].stat),mxd=names.filter(n=>(lv[n]||0)>=BYN[n].max);
- const sel=kmFilter==='passive'?pass:kmFilter==='stat'?stat:kmFilter==='max'?mxd:names;
- let h=`${cp?'':'<h2 class="kmH">✨ Fähigkeiten</h2>'}<div class="kmS">🎒 Slots ${slotsUsed()}/${slotMax()>=99?'∞':slotMax()}${jokers()&&mode!=='sandbox'?` (${jokers()} Joker)`:''} · ${names.length} Fähigkeiten${mxd.length?` · ${mxd.length} auf Maximum`:''}</div>
- <div class="kmF">${Object.keys(flt).map(k=>`<button type="button" data-f="${k}" class="${kmFilter===k?'on':''}">${flt[k]}${k==='passive'?` (${pass.length})`:k==='stat'?` (${stat.length})`:k==='max'?` (${mxd.length})`:''}</button>`).join('')}</div>`;
- if(kmFilter==='all'||kmFilter==='active')h+=`<h3 class="kmH2">Klassenaktionen</h3><div class="kmG">${kmActiveCards()}</div>`;
- if(kmFilter!=='active'){h+='<h3 class="kmH2">Run-Fähigkeiten</h3>';
-  h+=sel.length?[...new Set(sel.map(rar))].map(r=>`<section class="km-rarity"><h4 style="color:${RCOL[r]}">${RN[r]}</h4><div class="kmG">${sel.filter(n=>rar(n)===r).map(n=>kmAbilCard(n,cp)).join('')}</div></section>`).join(''):`<div class="kmE">${names.length?'Keine Fähigkeit in diesem Filter.':'Noch keine Fähigkeiten in diesem Run.'}</div>`}
+ const base=names.filter(n=>!BYN[n].parts),act=base.filter(n=>ACTIVE_RUN_SKILLS.has(n));
+ const stat=base.filter(n=>BYN[n].stat),pass=base.filter(n=>!BYN[n].stat&&!ACTIVE_RUN_SKILLS.has(n));
+ const evolutions=names.filter(n=>BYN[n].parts),mxd=names.filter(n=>lv[n]>=BYN[n].max);
+ const sel=kmFilter==='active'?act:kmFilter==='passive'?pass:kmFilter==='stat'?stat:kmFilter==='max'?base.filter(n=>lv[n]>=BYN[n].max):base;
+ const count={active:act.length,passive:pass.length,stat:stat.length,max:mxd.length};
+ const h=`${cp?'':'<h2 class="kmH">✨ Fähigkeiten</h2>'}<div class="kmS">🎒 Slots ${slotsUsed()}/${slotMax()>=99?'∞':slotMax()}${jokers()&&mode!=='sandbox'?` (${jokers()} Joker)`:''} · ${names.length} Fähigkeiten${mxd.length?` · ${mxd.length} auf Maximum`:''}</div>
+ <div class="kmF">${Object.entries(flt).map(([k,label])=>`<button type="button" data-f="${k}" class="${kmFilter===k?'on':''}">${label}${count[k]!=null?` (${count[k]})`:''}</button>`).join('')}</div>`;
+ const sections=sel.length?`<h3 class="kmH2">Spielerfähigkeiten</h3>`+[...new Set(sel.map(rar))].map(r=>`<section class="km-rarity"><h4 style="color:${RCOL[r]}">${RN[r]}</h4><div class="kmG">${sel.filter(n=>rar(n)===r).map(n=>kmAbilCard(n,cp)).join('')}</div></section>`).join(''):'';
+ let detail=sections;
+ if(kmFilter==='all'||kmFilter==='max')detail+=kmSourceSection('Entwicklungen',evolutions.map(n=>kmAbilCard(n,cp)));
+ if(kmFilter==='all'){
+  detail+=kmSourceSection('Kampfgefährte',kmCompanionCards());
+  const pet=PETS[M.pet];
+  if(pet)detail+=kmSourceSection('Haustier',[kmEffectCard(pet.n,mode==='daily'?'Kontobonus in der Herausforderung inaktiv.':pet.d)]);
+  detail+=kmSourceSection('Ausrüstung und Sets',kmGearEffectCards());
+ }
  if(kmFilter==='all'||kmFilter==='passive'){const cs=Object.keys(CATN).filter(c=>names.some(n=>BYN[n].c===c));const sy=SYND.filter(y=>SYN[y.k]);
-  if(cs.length||sy.length){h+=`<h3 class="kmH2">Meisterschaften &amp; Synergien</h3><div class="kmG">${cs.map(c=>`<div class="kmC" style="--rc:${setB[c]?'#fc3':'#777'}"><div class="kmT"><b>${CATN[c]}</b></div><div class="kmM">Stufen gesamt ${catLv(c)}</div><div>${setB[c]?'★ Meisterung aktiv: ':'Meisterung bei einer Fähigkeit auf Maximum: '}${SETD[c]}</div></div>`).join('')}${sy.map(y=>`<div class="kmC" style="--rc:#9cf"><div class="kmT"><b>🔗 ${y.n}</b></div><div>${y.d}</div></div>`).join('')}</div>`}}
- return h}
+  detail+=kmSourceSection('Meisterschaften und Synergien',[
+   ...cs.filter(c=>setB[c]&&SETD[c]).map(c=>kmEffectCard(CATN[c],SETD[c])),...sy.map(y=>kmEffectCard(y.n,y.d))
+  ]);
+ }
+ return h+(detail||'<div class="kmE">Keine Fähigkeiten in dieser Ansicht.</div>')}
 // Update 84 P2: Inhalte des früheren Werte-Reiters, jetzt linke Spalte des Inventars (nur vorhandene Werte; Zahlen aus gSnap/S, keine neue Berechnung)
 function invStatsHtml(rows){const z=area==='world'?ZN[zoneAt(p.x,p.y)]:'',fx=kmEffects(),middle=Math.ceil(rows.length/2);
  const table=values=>`<table class="itab">${values.join('')}</table>`;
@@ -11451,7 +11867,8 @@ function kmQuestHtml(){let h='<h2 class="kmH">📜 Aufgaben &amp; Fortschritt</h
  if(quests.length)h+=`<div class="kmC" style="--rc:#fc6"><b>📜 Quests (${questsDone} erfüllt)</b>${quests.map(q=>`<div>${q.d}<div class="kmL">${Math.min(q.c,q.n)}/${q.n} → ${RWN[q.rew]}${kmBar(q.c/q.n,'#fc6')}</div></div>`).join('')}</div>`;
  if(xq)h+=`<div class="kmC" style="--rc:#f44"><b>⚡ EXTREM</b><div>${xq.d}</div><div class="kmL">${Math.min(xq.c,xq.n)}/${xq.n} · noch ${Math.max(0,Math.ceil(xq.end-time))} s${kmBar(xq.c/xq.n,'#f44')}</div></div>`;
  const pr=[];if(GR&&GR.tN&&area==='world')pr.push(`💎 Versteckte Schätze ${GR.tF||0}/${GR.tN}`);{const ld=lairs.filter(L=>L.idx<4&&L.dead).length;if(ld||FULL())pr.push(`🏆 Endbosse ${ld}/4`)}
- if(gatesOn()&&gMax<6)pr.push(`🚧 ${ZN[gMax+1]}: ${GATES[gMax+1].d}`);
+ if(standardWorld?.progression&&gatesOn()&&gMax<6)pr.push(standardProgressTarget()?.t||'');
+ else if(gatesOn()&&gMax<6)pr.push(`🚧 ${ZN[gMax+1]}: ${GATES[gMax+1].d}`);
  if(mode==='bossrush')pr.push(`👑 Boss #${rushCount} · Rekord ${M.best_rush||0}`);if(mode==='daily')pr.push(`📅 ${dScore()} Punkte`);
  if(pr.length)h+=`<div class="kmC"><b>Fortschritt</b>${pr.map(t=>`<div>${t}</div>`).join('')}</div>`;
  const o=OMEN.find(x=>x.k===omen),mt=Object.entries(RMUT);
@@ -11859,6 +12276,15 @@ function menuClassDetails(){
  }
  mark();
 }
+const ALLY_ROLES={melee:'Nahkampf',ranged:'Elementarer Fernkampf',slam:'Nahkampf mit Flächentreffern',heal:'Heilung und Unterstützung',breath:'Elementarer Flächenschaden',rend:'Nahkampf und Blutung',shock:'Fernkampf und Kontrolle',siphon:'Lebensentzug und Heilung'};
+const LEGACY_ALLY_STAGES={untot:['Nahkampftreffer','Stärkere Treffer','Treffer explodieren'],wolf:['Schnelle Bisse','Stärkere Bisse','Bisse lösen Kettenblitze aus'],irrlicht:['Zielsuchende Feuerbolzen','Bolzen durchdringen mehr Gegner','Drei Bolzen pro Angriff'],golem:['Flächenschlag','Größere Schlagfläche','Größte Schlagfläche'],fee:['Heilung und Lichtbolzen','Heilt 2% Max-HP alle 3 s','Heilt 3% Max-HP alle 3 s'],drache:['Feueratem','Längerer Feuerkegel','Größter Feuerkegel']};
+const PET_BUILD={katze:['Kritische Treffer','Assassine · Builds mit kritischen Treffern','#c6a9ec'],hund:['Schutz und Kontrolle','Krieger und Paladin · Nahkampf','#d5a878'],fuchs:['Beuteglück','Jede Klasse · Beutebuilds','#f6ac61'],eule:['Kristalle und Sammeln','Jede Klasse · Fernkampf und XP-Builds','#adc9dd']};
+function companionPortrait(key,color,isPet=false){
+ const image=isPet?pxURL('pet_'+key):null;
+ if(image){const pic=new Image();pic.src=image;pic.alt='';pic.className='companion-sprite';return pic}
+ const canvas=document.createElement('canvas');canvas.width=44;canvas.height=44;canvas.className='companion-sprite';canvas.setAttribute('aria-hidden','true');
+ drawAllyShape(canvas.getContext('2d'),key,22,22,12,color,0);return canvas;
+}
 function menuAllies(){
  const area=$('t_ally'),combat=$('allyshop'),pets=$('petBox');
  const bar=$('allyBar')||document.createElement('div'),training=$('allyTraining')||document.createElement('div');
@@ -11866,26 +12292,31 @@ function menuAllies(){
  if(!training.id){training.id='allyTraining';training.className='menu-grid';area.appendChild(training)}
  training.replaceChildren(combat.querySelector('#allyGeneralTraining'));
  for(const [i,[key,a]] of Object.entries(ALLY).entries()){
-  const card=combat.children[i],row=card?.querySelector('.atr');
-  const recommended=CLS.filter(hero=>ASYN[hero.k]?.[0]===key);
-  if(card&&recommended.length){
-   const note=document.createElement('div');
-   note.className='ally-recommendations';
-   note.setAttribute('aria-label','Klassenempfehlungen');
-   for(const hero of recommended){
-    const line=document.createElement('small');
-    line.style.display='block';
-    line.textContent=hero.n+' · '+ASYN[hero.k][1];
-    note.append(line);
-   }
-   card.insertBefore(note,card.querySelector('button'));
+  const card=combat.children[i],row=card?.querySelector('.atr'),button=card?.querySelector('button');
+  if(row){const name=document.createElement('b');name.textContent=a.e+' '+a.n[0];row.prepend(name,document.createElement('br'));row.classList.add('menu-surface');training.appendChild(row)}
+  if(!card||!button)continue;
+  const recommendations=allyRecommendations(key),stages=a.stages||LEGACY_ALLY_STAGES[key];
+  card.classList.add('companion-card');card.dataset.companion=key;
+  card.innerHTML=`<div class="companion-header"><div><b>${a.n[0]}</b><div class="companion-role">${ALLY_ROLES[a.kind]}</div></div></div><div class="companion-status">${M.allyOwn[key]?(M.allyStart===key?'Ausgewählt · Startbegleiter':'Freigeschaltet'):`${fmt(ALLYC[key])} Seelen · Gesperrt`}</div><small>${a.d}</small>
+   <ol class="companion-steps">${stages.map((detail,index)=>`<li><b>Level ${[1,10,25][index]} · ${a.n[index]}</b> – ${detail}</li>`).join('')}</ol>
+   <div class="ally-recommendations" aria-label="Klassenempfehlungen"><strong>Klassenempfehlungen</strong>${recommendations.length?recommendations.map(r=>`<small>${r.hero} · ${r.bonus}</small>`).join(''):'<span>Frei für jede Klasse</span>'}</div>`;
+  if(activeSaveProfile.id==='standard'&&ALLY_SPECIALIZATIONS[key]){
+   const detail=document.createElement('small');detail.textContent='Ab Level 10 wählbar · '+ALLY_SPECIALIZATIONS[key].map(option=>option.label).join(' oder ');card.append(detail);
   }
-  if(!row)continue;
-  const name=document.createElement('b');name.textContent=a.e+' '+a.n[0];row.prepend(name,document.createElement('br'));row.classList.add('menu-surface');training.appendChild(row);
+  card.querySelector('.companion-header').prepend(companionPortrait(key,a.col[0]));card.append(button);
  }
- for(const [i,key] of Object.keys(PETS).entries()){
-  const card=pets?.querySelectorAll('.pet')[i],sprite=pxURL('pet_'+key);
-  if(card&&sprite&&!card.querySelector('img')){const img=new Image();img.src=sprite;img.alt='';card.prepend(img)}
+ if(pets){
+  const buttons=[...pets.querySelectorAll('button')];
+  pets.replaceChildren(...Object.entries(PETS).map(([key,pet],index)=>{
+   const card=document.createElement('div'),owned=!!M.petOwn?.[key],active=M.pet===key,[role,build,color]=PET_BUILD[key];
+   card.className='item companion-card'+(active?' sel':'');card.dataset.pet=key;
+   card.innerHTML=`<div class="companion-header"><div><b>${pet.n}</b><div class="companion-role">${role}</div></div></div>
+    <div class="companion-status">${owned?(active?'Ausgewählt':'Freigeschaltet'):`${pet.c} Seelen · Gesperrt`}</div>
+    <small>${pet.d}</small><div class="ally-recommendations"><strong>Passt zu</strong><small>${build}</small></div><small>Bonus aktiv ab Auswahl · Keine Entwicklungsstufen</small>`;
+   card.querySelector('.companion-header').prepend(companionPortrait(key,color,true));
+   const button=buttons[index];if(button){button.textContent=active?'Abwählen':owned?'Auswählen':'Freischalten';card.append(button)}
+   return card;
+  }));
  }
  function mark(key){
   allyPage=key;combat.hidden=key!=='combat';if(pets)pets.hidden=key!=='pets';training.hidden=key!=='train';
@@ -11969,6 +12400,14 @@ function worldTrialGate(){
  const point=standardOpenPoint(p.x-100,p.y+70,16);
  gems.push({...point,v:4});
 }
+function worldTrialBranch(kind){
+ p.lvl=5;calcGate(true);
+ const point=kind==='guardian'?worldAnchor('gebietswaechter',standardWorld.progression.guardianZone,9):
+  portals.find(portal=>portal.progression);
+ if(!point)throw Error('Das vorbereitete Fortschrittsziel fehlt.');
+ const nearby=standardOpenPoint(point.x-140,point.y+40,30);
+ p.x=nearby.x;p.y=nearby.y;lastHitT=time-5;
+}
 function worldTrialSecret(){
  p.lvl=5;calcGate(true);
  const point=standardOpenPoint(secretP.x-360,secretP.y,30);
@@ -12043,6 +12482,12 @@ function worldTrialWeapons(){
  GR.wres[1]=wMk(wById('w_windfluesterer'),{});
  rebuild();worldTrialPressure(12);
 }
+function worldTrialAbilitySources(){
+ setEq('weapon',wMk(wById('w_donnerhammer'),{}));
+ takeAlly('sturmfalke',12,true);M.pet='katze';
+ applyUp('Kreisende Klinge',3);applyUp('Kettenblitz',4);applyUp('Präzision',3);applyUp('Donnergott',1);applyUp('Scharfe Klinge',1);
+ rebuild();ultC=71;specCd=8;p.dashCd=2;worldTrialPressure(12);
+}
 const WORLD_TRIAL_CASES=Object.freeze([
  {id:'87-start-standard',title:'Standard · Erste Minuten',profile:'standard',start:true,seed:123456,
   guide:'Den Startbooster wählen, zur ersten Truhe laufen und Kristalle sammeln. Danach aus dem Grünland in Richtung des ersten Übergangs gehen. Mit Seed 31 wiederholen.',
@@ -12055,7 +12500,15 @@ const WORLD_TRIAL_CASES=Object.freeze([
   expected:'Der Ritualstein bleibt auf der Weltkarte verborgen. Filter und Zoom decken keine unbekannten Marker auf.'},
  {id:'87-uebergang',title:'Standard · Erster Gebietsübergang',profile:'standard',seed:123456,setup:worldTrialGate,
   guide:'Den nächsten Übergang vor und nach dem Aufsammeln eines Kristalls anlaufen. Auf Sperrhinweis, Karte und Wechsel der Gegner achten.',
-  expected:'Bis Level 5 bleibt der Zugang versiegelt. Der Gebietswechsel wird danach sichtbar und nachvollziehbar.'},
+  expected:'Bis Level 5 bleiben die Zugänge versiegelt. Danach sind zwei Wege sichtbar und begehbar.'},
+ {id:'87-verzweigung-waechter',title:'Standard · Weg über den Gebietswächter',profile:'standard',seed:31,
+  setup:()=>worldTrialBranch('guardian'),
+  guide:'Den nahen Gebietswächter besiegen und verfolgen, welche Wege nun offen sind.',
+  expected:'Der Wächter allein öffnet die erste Artefaktroute. Der Dungeon bleibt für die weitere Versiegelung relevant.'},
+ {id:'87-verzweigung-dungeon',title:'Standard · Weg über den Dungeon',profile:'standard',seed:123456,
+  setup:()=>worldTrialBranch('dungeon'),
+  guide:'Am markierten Wegdungeon bewusst eintreten, die Prüfung abschließen und die Weltkarte öffnen.',
+  expected:'Der Dungeon allein öffnet die erste Artefaktroute. Der Gebietswächter bleibt ein weiteres Ziel.'},
  {id:'87-geheimnis',title:'Standard · Verborgenes Portal entdecken',profile:'standard',seed:123456,setup:worldTrialSecret,
   guide:'Vom vorbereiteten Punkt nach Osten gehen. Auf Spielhinweise achten, die Minimap vergleichen und das gefundene Portal bewusst öffnen.',
   expected:'Die Umgebung verrät das Geheimnis. Die Karte legt den Fund nicht im Voraus offen.'},
@@ -12112,7 +12565,10 @@ const WORLD_TRIAL_CASES=Object.freeze([
   expected:'Die Details unterscheiden Bogenempfehlung, den Klassenangriff mit dem Speer und den zusätzlichen Pfeilfächer des Windflüsterers.'},
  {id:'87-waffen-classic',title:'Classic · Waffenwechsel und Hybrid-Build',profile:'classic',classId:'magier',seed:123456,setup:worldTrialWeapons,
   guide:'Als Magier mit Bogen angreifen. Die Reserve öffnen, vom Langbogen zum Windflüsterer wechseln und den Pfeilfächer prüfen.',
-  expected:'Bogen und Speer sind für den Magier nutzbar. Die Waffe bestimmt den Basisangriff und ihre eigenen Effekte.'}
+  expected:'Bogen und Speer sind für den Magier nutzbar. Die Waffe bestimmt den Basisangriff und ihre eigenen Effekte.'},
+ {id:'87-faehigkeiten-quellen',title:'Standard · Fähigkeitenquellen, Sturmfalke und Kampfaktionen',profile:'standard',seed:123456,setup:worldTrialAbilitySources,
+  guide:'Klassenaktionen am HUD ablesen. Fähigkeiten öffnen, Herkunft und Filter prüfen und eine Spezialisierung für den Sturmfalken wählen. Dann Sternenwind im Kampf beobachten.',
+  expected:'Erworbene Fähigkeiten, Entwicklung, Sternenwind, Sturmfalke, Katze und Donnerhammer sind getrennt erkennbar. Die Spezialisierung bleibt an diesen Gefährten im Prüflauf gebunden.'}
 ]);
 function prepareWorldTrial(id,seed){
  if(!worldTrialAllowed())throw Error('Diese Spielsituationen laufen nur im lokalen Studio oder in der isolierten Testfassung.');
@@ -12134,6 +12590,9 @@ kill=function(enemy){
  const chestCount=chests.length,lootCount=loot.length;
  const source=enemyLootSource(enemy);
  const result=killWithSources.apply(this,arguments);
+ if(enemy.dead&&enemy.progressGuardian&&standardProgress&&!standardProgress.guardian){
+  standardProgress.guardian=true;calcGate();
+ }
  markLootSource(chests,chestCount,source);
  markLootSource(loot,lootCount,source);
  return result;
