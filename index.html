@@ -14,7 +14,7 @@
 <meta name="ks-worker-handoff">
 <meta name="ks-channel" content="TEST">
 <script>if('serviceWorker' in navigator&&location.protocol==='https:'&&(location.origin==="https://ks-7x3q1-test.github.io"||(location.protocol==='http:'&&location.hostname==='127.0.0.1')))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
-<title>Klingensturm TEST · v10.05</title>
+<title>Klingensturm TEST · v10.06</title>
 <meta name="claude:search" content="Klingensturm XV is a top-down survivor-style action game in the browser. The player walks a large open world with WASD, slashes enemies with the mouse, collects boosters, weapons, quests and artifacts, and fights bosses and end bosses. It looks like a colorful 2D canvas game with zones, a minimap and HUD, similar to Vampire Survivors.">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif;color:#fff;user-select:none}
@@ -256,7 +256,7 @@ body.touch .hud-clock-frame>.ks-test-inline{margin-inline-start:0}
 </style>
 </head>
 <body>
-<small id="ksTestBadge" style="position:fixed;z-index:62;right:max(4px,env(safe-area-inset-right));bottom:max(2px,env(safe-area-inset-bottom));pointer-events:none;color:#211407;background:#ffdc81;padding:2px 6px;border-radius:4px;font:bold 11px system-ui">TEST · v10.05</small>
+<small id="ksTestBadge" style="position:fixed;z-index:62;right:max(4px,env(safe-area-inset-right));bottom:max(2px,env(safe-area-inset-bottom));pointer-events:none;color:#211407;background:#ffdc81;padding:2px 6px;border-radius:4px;font:bold 11px system-ui">TEST · v10.06</small>
 <canvas id="c"></canvas>
 <div id="up" class="ov"><div id="upL" class="upside"></div><div id="upMain"><h2 id="upT"></h2><details id="upQuick" hidden><summary>Werte</summary><div id="upQuickStats"></div></details><div id="cards" class="row"></div><div id="chestAltRow" class="row" hidden></div><div id="chestActions" class="row"><button id="reroll"></button><button id="skip" style="display:none;border-color:#888"></button></div></div><div id="upR" class="upside"><h3>Dein Held</h3><canvas id="upFig" width="220" height="280"></canvas></div></div>
 <div id="inv" class="ov"></div>
@@ -473,7 +473,7 @@ if(!(location.origin==="https://ks-7x3q1-test.github.io"||(location.protocol==='
  Object.setPrototypeOf(GSETS, null);
 }
 // Versionsdaten für die ausgelieferte HTML.
-const GAME_VERSION='10.05', UPDATE_NUMBER=87;
+const GAME_VERSION='10.06', UPDATE_NUMBER=87;
 const SAVE_HANDOFF_VERSION=6;
 let workerVersion='Kein aktiver Service Worker', workerWaiting=false;
 function renderVersionInfo(){
@@ -3310,7 +3310,7 @@ function prepareSaveGame(slot){
   rewardRunId,runBonusSouls,runCounters:{chests:RS.chests||0,maxCombo:RS.maxCombo||0},realmDone:Object.keys(realmDone),...(worldEndPending?{worldEndPending}:{}),
   miniDead:minis.filter(m=>m.dead).map(m=>m.idx),date:new Date().toLocaleString('de-DE'),
   saveRevision:saveWriterRevision(saveSlotKey(slot))};
- if(!wheelStateValid(d.wheelState,d.time)||!dungeonSaveValid(d,activeSaveProfile.id))return null;
+ if(!Number.isFinite(p.hp)||!wheelStateValid(d.wheelState,d.time)||!dungeonSaveValid(d,activeSaveProfile.id))return null;
  return d;
 }
 function saveGame(slot){
@@ -5903,6 +5903,9 @@ function resumeDungeon(snapshot,restoreMarks=true){
    if(actor.cast)actor.cast.t=castWait;
   }
   for(const key of ['roleReadyAt','roleUntil','windupAt','t0'])if(Number.isFinite(actor[key]))actor[key]+=time-snapshot.time;
+  // Diese Begleitwerte stehen nicht im Spielstand. Ohne sie würden Leben, Position oder Zeitgeber zu NaN.
+  actor.burn=0;actor.dashT=0;
+  actor.l0x=actor.x;actor.l0y=actor.y;actor.sd=1;actor.ut=1.4;
   return actor;
  });
  actors.forEach(({link,cry},i)=>{
