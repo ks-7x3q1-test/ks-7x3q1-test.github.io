@@ -14,7 +14,7 @@
 <meta name="ks-worker-handoff">
 <meta name="ks-channel" content="TEST">
 <script>if('serviceWorker' in navigator&&location.protocol==='https:'&&(location.origin==="https://ks-7x3q1-test.github.io"||(location.protocol==='http:'&&location.hostname==='127.0.0.1')))addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
-<title>Klingensturm TEST · v10.08</title>
+<title>Klingensturm TEST · v10.09</title>
 <meta name="claude:search" content="Klingensturm XV is a top-down survivor-style action game in the browser. The player walks a large open world with WASD, slashes enemies with the mouse, collects boosters, weapons, quests and artifacts, and fights bosses and end bosses. It looks like a colorful 2D canvas game with zones, a minimap and HUD, similar to Vampire Survivors.">
 <style>
 html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif;color:#fff;user-select:none}
@@ -265,7 +265,7 @@ body.touch .hud-clock-frame>.ks-test-inline{margin-inline-start:0}
 </style>
 </head>
 <body>
-<small id="ksTestBadge" style="position:fixed;z-index:62;right:max(4px,env(safe-area-inset-right));bottom:max(2px,env(safe-area-inset-bottom));pointer-events:none;color:#211407;background:#ffdc81;padding:2px 6px;border-radius:4px;font:bold 11px system-ui">TEST · v10.08</small>
+<small id="ksTestBadge" style="position:fixed;z-index:62;right:max(4px,env(safe-area-inset-right));bottom:max(2px,env(safe-area-inset-bottom));pointer-events:none;color:#211407;background:#ffdc81;padding:2px 6px;border-radius:4px;font:bold 11px system-ui">TEST · v10.09</small>
 <canvas id="c"></canvas>
 <div id="up" class="ov"><div id="upL" class="upside"></div><div id="upMain"><h2 id="upT"></h2><details id="upQuick" hidden><summary>Werte</summary><div id="upQuickStats"></div></details><div id="cards" class="row"></div><div id="chestAltRow" class="row" hidden></div><div id="chestActions" class="row"><button id="reroll"></button><button id="skip" style="display:none;border-color:#888"></button></div></div><div id="upR" class="upside"><h3>Dein Held</h3><canvas id="upFig" width="220" height="280"></canvas></div></div>
 <div id="inv" class="ov"></div>
@@ -370,6 +370,8 @@ body.touch .hud-clock-frame>.ks-test-inline{margin-inline-start:0}
   <p class="help">Sichere deinen ganzen Fortschritt als Code – als Backup oder um auf ein anderes Gerät/einen anderen Browser umzuziehen.</p>
   <div class="row"><button id="expBtn">📤 Exportieren</button><button id="impBtn">📥 Importieren</button></div>
   <div id="io" style="display:none;flex-direction:column;align-items:center;gap:8px"><textarea id="ioTxt" spellcheck="false"></textarea><div class="row" id="ioBtns"></div><div id="ioMsg" class="help"></div></div>
+  <div id="mirrorBox"></div>
+  <div id="splitBox"></div>
  </div>
 </div>
 <script src="daten/grafik.js"></script><script src="daten/sounds.js"></script><script src="daten/bosse.js"></script><script src="daten/loot.js"></script><script src="daten/modi.js"></script><script src="daten/gegner.js"></script><script src="daten/waffen.js"></script><script src="daten/ruestungen.js"></script><script src="daten/unikate.js"></script><script src="daten/sets.js"></script>
@@ -482,7 +484,7 @@ if(!(location.origin==="https://ks-7x3q1-test.github.io"||(location.protocol==='
  Object.setPrototypeOf(GSETS, null);
 }
 // Versionsdaten für die ausgelieferte HTML.
-const GAME_VERSION='10.08', UPDATE_NUMBER=87;
+const GAME_VERSION='10.09', UPDATE_NUMBER=87;
 const SAVE_HANDOFF_VERSION=7;
 let workerVersion='Kein aktiver Service Worker', workerWaiting=false;
 function renderVersionInfo(){
@@ -1172,7 +1174,7 @@ function saveIssueText(){
   (Object.values(SAVE_PROFILES).some(profile=>profile.slots.some(key=>localStorage.getItem(key)!==null))?
    'Sichere deinen Stand als Datei und lösche Läufe, die du nicht mehr brauchst. Beide Profile teilen sich den Platz.':
    'Sichere deinen Stand regelmäßig als Datei.');
- return '';
+ return state==='menu'?mirror.notice:'';
 }
 function renderSaveIssue(){
  const text=saveIssueText();
@@ -1186,7 +1188,7 @@ function renderSaveIssue(){
  }
  const playing=state==='play';
  el.classList.toggle('in-menu',!playing);
- const hint=saveSpaceHint();
+ const hint=saveSpaceHint()||text===mirror.notice;
  el.classList.toggle('hint',hint);el.setAttribute('role',hint?'status':'alert');
  const line=el.firstChild,key=text+playing;
  if(el.dataset.key===key)return;
@@ -1199,10 +1201,10 @@ function renderSaveIssue(){
  });
  const choose=action('Platz wählen',()=>setPause(true));
  const file=action('Als Datei sichern',button=>{
-  try{exportUnsavedProgress();button.textContent='Datei angefordert. Nochmal?'}catch(error){line.textContent=error.message}
+  try{const note=exportUnsavedProgress();button.textContent='Datei angefordert. Nochmal?';if(note)line.textContent=note}catch(error){line.textContent=error.message}
  });
- const later=action('Später',()=>{saveSpaceLater=true;renderSaveIssue()});
- el.lastChild.replaceChildren(...(hint?[file,later]:full?[choose]:playing&&runSaveIssue&&saveQuotaExceeded?[retry,choose,file]:[retry,file]));
+ const later=action(text===mirror.notice?'Verstanden':'Später',()=>{if(text===mirror.notice)mirror.notice='';else saveSpaceLater=true;renderSaveIssue()});
+ el.lastChild.replaceChildren(...(text===mirror.notice?[later]:hint?[file,later]:full?[choose]:playing&&runSaveIssue&&saveQuotaExceeded?[retry,choose,file]:[retry,file]));
 }
 // Sichert den laufenden Stand als KS1, ohne den Browserspeicher zu beschreiben.
 function exportUnsavedProgress(){
@@ -1214,7 +1216,10 @@ function exportUnsavedProgress(){
   if(!run)throw Error('Dieser Run lässt sich gerade nicht als Datei sichern.');
   pending.set(saveSlotKey(slot),JSON.stringify(run));runFileExported=rewardRunId;
  }
- downloadSaveText(saveExportCode(readSaveForExport([],pending)),'klingensturm-'+activeSaveProfile.id+'-notfall.txt','text/plain');
+ const damaged=[],stored=readStoredBytes(),name='klingensturm-'+activeSaveProfile.id+'-notfall';
+ downloadSaveText(saveExportCode(readSaveForExport(damaged,pending)),name+'.txt','text/plain');
+ damaged.push(...leftOutAccount(activeSaveProfile,stored));
+ return damaged.length?'Datei angefordert.'+leftOutNote(damaged)+'.'+downloadRawProfile(activeSaveProfile,stored,name):'';
 }
 // Unlesbare Plätze ändert nur der Nutzer. Vorher lassen sich die Rohdaten unverändert sichern.
 const rawSlotBackups=new Set();
@@ -1225,8 +1230,8 @@ function exportRawSlot(slot){
   'klingensturm-'+activeSaveProfile.id+'-platz-'+slot+'-roh.json','application/json');
  rawSlotBackups.add(raw);
 }
-const damagedSlotNote=damaged=>damaged.length?' ⚠ Nicht enthalten: '+damaged.map(({slot,problem})=>'Platz '+slot+' ('+problem+')').join(', ')+
- '. Die Rohdaten sicherst du im Hauptmenü beim jeweiligen Platz.':'';
+const leftOutNote=damaged=>' ⚠ Nicht enthalten: '+damaged.map(({slot,account,problem})=>(account||'Platz '+slot)+' ('+problem+')').join(', ');
+const damagedSlotNote=damaged=>damaged.length?leftOutNote(damaged)+'.'+(damaged.some(entry=>entry.slot)?' Die Rohdaten sicherst du im Hauptmenü beim jeweiligen Platz.':''):'';
 function saveWriterMessage(){
  const lines={
   waiting:'Der Schreibzugriff wird geprüft. Wenn ein anderer Spielkontext geöffnet ist, schließe ihn. Dieses Fenster übernimmt automatisch.',
@@ -1239,6 +1244,8 @@ function saveWriterMessage(){
  };
  let el=$('saveWriterNotice');
  if(gameplayAvailable()){el?.remove();return}
+ if(el&&(el.dataset.kind==='restore'||saveWriterStatus==='restore')){el.remove();el=null}
+ if(saveWriterStatus==='restore'){mirrorChoiceView();return}
  if(!el){
   el=document.createElement('section');el.id='saveWriterNotice';el.setAttribute('role','alert');
   el.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#090807ee;padding:24px;color:#fff4de;font:18px system-ui;text-align:center';
@@ -1251,10 +1258,14 @@ function saveWriterMessage(){
   reload.textContent='Neu laden';reload.onclick=()=>location.reload();
   exportBtn.textContent='Spielstand als KS1 sichern';
   exportBtn.onclick=()=>{
+   body.querySelectorAll('[data-account]').forEach(button=>button.remove());
    try{
+    // Zuerst anbieten: Ist das Konto ungültig, bleibt das Sicherungskonto trotzdem sicherbar.
+    const extra=saveAccountButtons(activeSaveProfile,readStoredBytes(),'klingensturm-'+activeSaveProfile.id,text=>{feedback.textContent=text});
+    for(const button of extra){button.dataset.account='1';body.insertBefore(button,feedback)}
     const damaged=[],data=readSaveForExport(damaged);
     code.value=saveExportCode(data);code.hidden=false;code.focus();code.select();
-    feedback.textContent='Du kannst den markierten KS1-Spielstand kopieren oder als Datei speichern.'+damagedSlotNote(damaged);
+    feedback.textContent='Du kannst den markierten KS1-Spielstand kopieren oder als Datei speichern.'+damagedSlotNote(damaged)+(damaged.some(entry=>entry.account)&&!extra.length?' Die Rohdaten enthält „Speicherdiagnose sichern“.':'');
     downloadSaveText(code.value,'klingensturm-speicher.txt','text/plain');
    }catch(e){feedback.textContent=e.message||'Die gespeicherten Daten konnten nicht gelesen werden.'}
   };
@@ -1272,34 +1283,144 @@ function saveWriterMessage(){
 }
 // damaged sammelt unlesbare Plätze. pending ersetzt gespeicherte Werte durch den noch ungespeicherten Stand.
 function readSaveForExport(damaged=[],pending=[]){
+ const stored=readStoredBytes();
+ return readSaveBytes(activeSaveProfile,new Map([...stored,...pending]),damaged);
+}
+function readStoredBytes(){
  if(isolatedRunContext())throw Error('Spielstandexporte sind in isolierten Prüfläufen gesperrt.');
  if(localStorage.getItem(saveJournalKey)!==null)throw Error('Eine Speicherung ist noch nicht abgeschlossen. Sichere bei Bedarf die Speicherdiagnose.');
  const entries=saveWriterKeys.map(key=>[key,localStorage.getItem(key)]);
  if(localStorage.getItem(saveJournalKey)!==null||entries.some(([key,value])=>localStorage.getItem(key)!==value))
   throw Error('Ein anderer Spielkontext speichert gerade. Versuche es danach erneut.');
- const bytes=new Map([...entries,...pending]);
- const account=decodeKs1Account(bytes.get(saveMetaKey),bytes.get(saveMetaBackupKey));
+ return new Map(entries);
+}
+// Das Spiel schreibt Konto und Sicherungskonto immer gleich. Weichen sie ab, lässt sich nicht entscheiden, welches gilt.
+// Dann bleiben beide einzeln sicherbar, nichts wird vermischt. null: kein Unterschied oder nur eines vorhanden.
+function saveAccountSplit(profile,bytes){
+ const parts=[['Konto',profile.meta],['Sicherungskonto',profile.backup]].map(([label,key])=>{
+  const raw=bytes.get(key)??null;
+  let account=null;
+  try{account=readSaveObject(raw)}catch(_){/* Unlesbar: account bleibt null und wird beim Export genannt. */}
+  return {label,raw,account};
+ }),[main,spare]=parts.map(part=>part.account&&canonicalSave({...part.account,saveRevision:0}));
+ return parts.some(part=>part.raw===null)||parts[0].raw===parts[1].raw||main&&main===spare?null:parts;
+}
+const accountSouls=account=>Number.isFinite(account.souls)?fmt(account.souls)+' Seelen':'Seelen unbekannt';
+// Was ein einzelner KS1-Export vom Konto nicht enthält.
+function leftOutAccount(profile,bytes){
+ const split=saveAccountSplit(profile,bytes);
+ if(!split)return [];
+ const used=split.find(part=>part.account);
+ return split.filter(part=>part!==used).map(part=>({account:part.label,problem:part.account?'weicht vom Konto ab, '+accountSouls(part.account):'nicht lesbar'}));
+}
+function readSaveBytes(profile,bytes,damaged){
+ const account=decodeKs1Account(bytes.get(profile.meta),bytes.get(profile.backup));
  if(account&&Object.hasOwn(account,'merchantReservation')){
   if(!saveInt(account.merchantReservation,1)||!saveInt((account.souls??0)+account.merchantReservation,0))
    throw Error('Die Händlerzahlung konnte für den Export nicht sicher aufgelöst werden.');
   account.souls=(account.souls??0)+account.merchantReservation;
   delete account.merchantReservation;
  }
+ damaged.push(...leftOutAccount(profile,bytes));
  const slots={};
  for(const slot of SAVE_SLOTS){
-  const raw=bytes.get(saveSlotKey(slot));
+  const raw=bytes.get(saveSlotKey(slot,profile));
   if(raw===null)continue;
-  const run=saveSlotData(raw);
+  const run=saveSlotData(raw,profile.id);
   if(run)slots[slot]=run;else damaged.push({slot,problem:saveSlotProblem(raw)});
  }
  if(!account&&!Object.keys(slots).length)throw Error('In diesem Profil sind keine '+(damaged.length?'lesbaren ':'')+'Spielstände gespeichert.');
- return ks1Document(activeSaveProfile,account,slots);
+ return ks1Document(profile,account,slots);
 }
 function saveExportCode(data){return 'KS1:'+btoa(unescape(encodeURIComponent(JSON.stringify(data))))}
 function downloadSaveText(text,name,type){
  const url=URL.createObjectURL(new Blob([text],{type}));
  const a=document.createElement('a');a.href=url;a.download=name;a.hidden=true;
  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function downloadRawProfile(profile,bytes,name){
+ downloadSaveText(JSON.stringify({format:'Klingensturm-Rohsicherung-v1',profile:profile.id,original:Object.fromEntries(profile.keys.map(key=>[key,bytes.get(key)??null]))}),name+'-roh.json','application/json');
+ return ' Die Originaldaten liegen als Rohdaten in einer eigenen Datei. Sie lassen sich nicht importieren.';
+}
+// Sichert ein Profil als KS1, mit part nur dieses Konto. Was fehlt, wird genannt und kommt unverändert als Rohdatei dazu.
+function downloadProfile(profile,bytes,name,part,other){
+ const damaged=[];
+ try{
+  const source=part?new Map([...bytes,[profile.meta,part.raw],[profile.backup,null]]):bytes;
+  downloadSaveText(saveExportCode(readSaveBytes(profile,source,damaged)),name+'.txt','text/plain');
+ }catch(error){return 'Keine KS1-Datei möglich. '+error.message+downloadRawProfile(profile,bytes,name)}
+ return 'Datei angefordert.'+(part?' Als Konto enthält sie nur das '+part.label+' ('+accountSouls(part.account)+'). Das abweichende '+other.label+' ('+accountSouls(other.account)+') braucht eine eigene Datei. Spiele später nur eine von beiden ein.':'')+
+  (damaged.length?leftOutNote(damaged)+'.'+downloadRawProfile(profile,bytes,name):'');
+}
+// Zwei lesbare, unterschiedliche Konten: je ein Knopf und eine Datei. Sonst leer.
+function saveAccountButtons(profile,bytes,name,say){
+ const split=saveAccountSplit(profile,bytes);
+ if(!split||split.some(part=>!part.account))return [];
+ return split.map((part,i)=>{
+  const button=mkBtn(ks1ProfileName(profile)+': '+part.label+' als Datei sichern',()=>say(downloadProfile(profile,bytes,name+'-'+part.label.toLowerCase(),part,split[1-i])));
+  button.type='button';return button;
+ });
+}
+// Weichen beide Konten ab, gleicht der nächste Speichervorgang sie an. Vorher bleiben deshalb beide unverändert aufbewahrt.
+// Misslingt das, wirft der Aufrufer: Das Spiel wird nicht schreibbereit und ändert keines der Konten.
+const SPLIT_KEY='klingensturm_account_split';
+function keptAccounts(){
+ const raw=localStorage.getItem(SPLIT_KEY),list=raw===null?[]:JSON.parse(raw);
+ if(!Array.isArray(list)||list.some(entry=>!Object.hasOwn(SAVE_PROFILES,entry?.profile)||typeof entry.meta!=='string'||typeof entry.backup!=='string'))
+  throw Error('Die aufbewahrten Konten sind nicht lesbar.');
+ return list;
+}
+function writeKeptAccounts(list){
+ const raw=list.length?JSON.stringify(list):null;
+ applySaveValue(SPLIT_KEY,raw);
+ if(localStorage.getItem(SPLIT_KEY)!==raw)throw Error('Die Konten konnten nicht aufbewahrt werden.');
+}
+function keepSplitAccounts(profile){
+ const meta=localStorage.getItem(profile.meta),backup=localStorage.getItem(profile.backup);
+ // Ein offenes Journal wird erst noch abgeschlossen. Bis dahin ist ein Unterschied normal.
+ if(meta===backup||localStorage.getItem(profile.journal)!==null||!saveAccountSplit(profile,new Map([[profile.meta,meta],[profile.backup,backup]])))return;
+ const list=keptAccounts();
+ if(list.some(entry=>entry.profile===profile.id&&entry.meta===meta&&entry.backup===backup))return;
+ writeKeptAccounts([...list,{profile:profile.id,at:Date.now(),meta,backup}]);
+ try{sessionStorage.setItem(SPLIT_KEY,'1')}catch(_){/* Nur der Hinweis entfällt. */}
+}
+function renderSplitBox(){
+ const box=$('splitBox');
+ if(!box||isolatedRunContext())return;
+ try{
+  if(sessionStorage.getItem(SPLIT_KEY)){
+   sessionStorage.removeItem(SPLIT_KEY);
+   mirror.notice=[mirror.notice,'Konto und Sicherungskonto waren unterschiedlich. Beide sind unter „Sichern“ aufbewahrt.'].filter(Boolean).join(' ');
+  }
+ }catch(_){/* Nur der Hinweis entfällt. */}
+ box.replaceChildren();box.style.background='';
+ const line=text=>{const p=document.createElement('p');p.className='help';p.textContent=text;return p};
+ try{
+  for(const entry of keptAccounts()){
+   const profile=SAVE_PROFILES[entry.profile],bytes=new Map([...profile.keys.map(key=>[key,null]),[profile.meta,entry.meta],[profile.backup,entry.backup]]);
+   const parts=saveAccountSplit(profile,bytes)||[],used=parts.find(part=>part.account),name='klingensturm-'+profile.id+'-aufbewahrt';
+   const row=document.createElement('div'),status=line(''),say=text=>{status.textContent=ks1ProfileName(profile)+': '+text};
+   row.className='row';status.setAttribute('role','status');
+   const files=saveAccountButtons(profile,bytes,name,say);
+   if(!files.length)files.push(mkBtn(ks1ProfileName(profile)+': Konten als Datei sichern',()=>say(downloadProfile(profile,bytes,name))));
+   let armed=0;
+   const drop=mkBtn('Aufbewahrte Konten verwerfen',()=>{
+    if(!armed){armed=Date.now();drop.textContent='Endgültig verwerfen?';
+     status.textContent='⚠ Beide aufbewahrten Konten werden endgültig gelöscht. Das lässt sich nicht rückgängig machen. Dein laufendes Konto bleibt. Sichere vorher als Datei, was du noch brauchst.';return}
+    if(Date.now()-armed<700)return;
+    try{
+     if(!saveWriterReady())throw Error('Schreibzugriff fehlt');
+     writeKeptAccounts(keptAccounts().filter(other=>!['profile','at','meta','backup'].every(key=>other[key]===entry[key])));
+     renderSplitBox();
+    }catch(_){status.textContent='Das Verwerfen ist fehlgeschlagen. Beide Konten sind noch da.'}
+   });
+   row.append(...files,drop);
+   box.append(line(ks1ProfileName(profile)+': Zwei unterschiedliche Konten '+mirrorTime(entry.at)+' aufbewahrt. '+
+    parts.map(part=>part.label+' '+(part.account?accountSouls(part.account):'nicht lesbar')).join(', ')+'. '+(used?'Das Spiel hat mit dem '+used.label+' weitergemacht. ':'')+
+    'Beide bleiben hier, bis du sie verwirfst. Gespeicherte Läufe stehen nicht in diesen Dateien. Sichere sie vor einer Wiederherstellung mit „Exportieren“.'),row,status);
+  }
+ }catch(error){box.append(line(error.message))}
+ if(box.firstChild)box.style.background='#11131ce6';
 }
 function setSaveWriterStatus(next){
  saveWriterStatus=next;
@@ -1381,6 +1502,7 @@ function commitSaveWrites(writes,{journal=writes.length>1}={}){
  if(!entries.length)return true;
  const changed=[];
  let writtenJournal=false;
+ mirrorPlan();
  try{
   if(journal&&entries.length>1){writeSaveJournal(entries);writtenJournal=true}
   for(const entry of entries){
@@ -1391,7 +1513,6 @@ function commitSaveWrites(writes,{journal=writes.length>1}={}){
   if(writtenJournal)localStorage.removeItem(saveJournalKey);
   for(const {key,value} of entries)saveWriterSnapshotBytes.set(key,value);
   saveQuotaExceeded=false;
-  return true;
  }catch(error){
   saveQuotaExceeded=['QuotaExceededError','NS_ERROR_DOM_QUOTA_REACHED'].includes(error?.name);
   try{
@@ -1400,10 +1521,13 @@ function commitSaveWrites(writes,{journal=writes.length>1}={}){
     applySaveValue(key,old);
    }
    if(writtenJournal)localStorage.removeItem(saveJournalKey);
-   if(!saveWriterMatches())setSaveWriterStatus('conflict');
+   if(saveWriterMatches())mirrorCalm();else setSaveWriterStatus('conflict');
   }catch(_){setSaveWriterStatus('error')}
   return false;
  }
+ // Erst wenn der Hauptspeicher gilt. Was hier schiefgeht, nimmt nichts mehr zurück.
+ mirrorSave();
+ return true;
 }
 function saveWriterRevision(key){
  try{
@@ -1424,6 +1548,381 @@ function publishedWorkerReady(){
   try{worker.postMessage({type:'KS_VERSION'},[channel.port2])}catch(_){finish(false)}
  });
 }
+// ===== ZUSATZSICHERUNG =====
+// Der Browser schreibt localStorage verzögert auf die Platte. Endet er hart, fehlen die letzten Speichervorgänge.
+// Eine Kopie in IndexedDB wird sofort bestätigt. Beim Start entscheidet mirrorDecide, welcher Stand gilt.
+// Spiegeln und Wiederherstellen sind getrennt abschaltbar. Die Kopie nimmt nie einen Hauptspeichervorgang zurück.
+const MIRROR_WRITE=true,MIRROR_RESTORE=true,MIRROR_WAIT=3000;
+const MIRROR_DB='klingensturm_mirror',MIRROR_MARK_KEY='klingensturm_mirror_mark',MIRROR_RESTORE_KEY='klingensturm_mirror_restore';
+// Liegt während einer Übernahme in beiden Journalen. Auch ältere Fassungen sperren dann, statt einen Mischstand zu laden.
+const MIRROR_HOLD='{"format":3,"restore":true}',MIRROR_FOREIGN=Error('Ein anderes Fenster hat die Zusatzsicherung übernommen.');
+const MIRROR_PLAY_KEYS=Object.values(SAVE_PROFILES).flatMap(profile=>profile.keys);
+const MIRROR_KEYS=[...MIRROR_PLAY_KEYS,GLOBAL_SETTINGS_KEY,STRENGTH_ARCHIVE_KEY,SELECTED_PROFILE_KEY];
+const mirrorId=()=>Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(36)).join('-');
+const mirror={live:false,write:false,started:false,session:'',branch:'',n:0,from:[],start:null,c:'',known:new Map(),claim:null,
+ armed:false,before:undefined,loose:false,handle:null,opening:null,running:0,waiting:null,retry:0,fails:0,confirmed:null,reason:'',held:false,second:null,notice:'',warned:false};
+const mirrorTotal=checks=>saveCheck(MIRROR_KEYS.map(key=>checks[key]??'-').join('|'));
+const mirrorFilled=values=>MIRROR_PLAY_KEYS.some(key=>values[key]!==null);
+const mirrorStamp=head=>head?JSON.stringify([head.s,head.b,head.n,head.c]):'';
+function mirrorLocal(){
+ const values={},checks={};
+ let last={value:null,check:null};
+ for(const key of MIRROR_KEYS){
+  const value=localStorage.getItem(key),known=mirror.known.get(key);
+  // Unveränderte Werte und die gleiche Sicherungskopie des Kontos nicht erneut prüfen.
+  last=known?.value===value?known:last.value===value?last:{value,check:saveCheck(value)};
+  mirror.known.set(key,last);values[key]=value;checks[key]=last.check;
+ }
+ return {values,checks,c:mirrorTotal(checks),empty:!mirrorFilled(values)};
+}
+function mirrorReadMark(raw){
+ try{
+  const mark=JSON.parse(raw),origin=entry=>typeof entry?.b==='string'&&Number.isSafeInteger(entry.n)&&entry.n>=0;
+  return origin(mark)&&typeof mark.c==='string'&&Array.isArray(mark.f)&&mark.f.every(origin)&&mark.h===mirrorMark(mark.b,mark.n,mark.c,mark.f,mark.p).h?mark:null;
+ }catch(_){return null}
+}
+// Marke und Kopf tragen einen eigenen Prüfwert, denn an Zweig und Nummer hängt, welcher Stand gilt.
+// p: Ein Speichervorgang hat begonnen. Bleibt das stehen, ist offen, ob seine Werte die Platte erreicht haben.
+const mirrorMark=(b,n,c,f,p=0)=>({b,n,c,f,p,h:saveCheck(JSON.stringify([b,n,c,f,p]))});
+const mirrorHeadCheck=head=>saveCheck(JSON.stringify([head.s,head.b,head.n,head.c,head.start,head.at,head.loose]));
+const mirrorDate=at=>Number.isFinite(at)&&at>0&&at<=8.64e15?at:0;
+// Einzige Stelle, an der ein gelesener Kopf geprüft wird. Danach enthält er nur erwartete Typen, und nichts Fremdes kann den Start stören.
+function mirrorCleanHead(head){
+ if(head===undefined||head===null)return null;
+ const text=value=>typeof value==='string',{v,b,n,c,s,checks,start,at,loose,h}=head;
+ if(Number.isSafeInteger(v)&&v>1)return {v};
+ const sound=v===1&&[b,c,s,h].every(text)&&Number.isSafeInteger(n)&&n>=0&&typeof loose==='boolean'&&at===mirrorDate(at)&&
+  text(start?.c)&&(start.m===null||text(start.m))&&!!checks&&MIRROR_KEYS.every(key=>checks[key]===null||text(checks[key]));
+ return sound?{v,b,n,c,s,checks:Object.fromEntries(MIRROR_KEYS.map(key=>[key,checks[key]])),start:{c:start.c,m:start.m},at,loose,h}:
+  {v:1,b:'',n:-1,c:'',s:'',checks:{},start:null,at:mirrorDate(at),loose:true,h:''};
+}
+function mirrorIntact({head,values}){
+ return !!head&&head.n>=0&&head.h===mirrorHeadCheck(head)&&
+  MIRROR_KEYS.every(key=>saveCheck(values[key])===head.checks[key])&&mirrorTotal(head.checks)===head.c;
+}
+// Reine Entscheidung ohne Zugriff auf Speicher. Ersetzt wird nur, was nachweislich ein Vorgänger ist.
+// local {c,empty}, raw Rohtext der Marke, mark gelesene Marke, head Kopf der Kopie, filled Kopie enthält Konto oder Lauf.
+// head.loose: Zu diesem Stand ließ sich die Marke nicht schreiben. Dann beweist die alte Marke nichts, nichts wird automatisch übernommen.
+// mark.p: Der Hauptspeicher kann den Vorgang verloren oder eine ältere Fassung ihn zurückgenommen haben. Beides sieht gleich aus, also bleiben beide Stände.
+function mirrorDecide({local,raw,mark,head,filled,intact}){
+ if(!head)return filled?'damaged':'none';
+ if(!intact)return 'damaged';
+ if(local.c===head.c)return 'same';
+ if(local.empty&&filled)return 'ask';
+ if(!head.loose&&mark&&!mark.p&&mark.c===local.c&&mark.b===head.b&&mark.n<head.n)return 'take';
+ if(!head.loose&&head.start&&head.start.c===local.c&&head.start.m===raw)return 'take';
+ if(mark&&[mark,...mark.f].some(origin=>origin.b===head.b&&origin.n>=head.n))return 'newer';
+ return 'both';
+}
+function mirrorOpen(){
+ return mirror.opening??=new Promise((ok,bad)=>{
+  const request=indexedDB.open(MIRROR_DB,1);
+  request.onupgradeneeded=()=>request.result.createObjectStore('data');
+  request.onerror=()=>bad(request.error);
+  request.onsuccess=()=>{
+   const db=request.result,forget=()=>{mirror.handle=mirror.opening=null};
+   db.onversionchange=()=>{db.close();forget()};db.onclose=forget;
+   mirror.handle=db;ok(db);
+  };
+ }).catch(error=>{mirror.opening=null;throw error});
+}
+async function mirrorRead(){
+ const db=mirror.handle??await mirrorOpen();
+ return new Promise((ok,bad)=>{
+  const tx=db.transaction('data'),store=tx.objectStore('data');
+  const head=store.get('head'),second=store.get('second'),values=MIRROR_KEYS.map(key=>store.get('v:'+key));
+  // Beschädigte Einträge dürfen den Start nicht stören. Was kein Text ist, zählt als fehlend.
+  const texts=read=>Object.fromEntries(MIRROR_KEYS.map((key,i)=>{const value=read(key,i);return [key,typeof value==='string'?value:null]}));
+  tx.oncomplete=()=>{
+   const other=second.result?.values?{at:mirrorDate(second.result.at),values:texts(key=>second.result.values[key])}:null;
+   ok({head:mirrorCleanHead(head.result),second:other&&mirrorFilled(other.values)?other:null,values:texts((key,i)=>values[i].result)});
+  };
+  tx.onabort=()=>bad(tx.error||Error('Lesen abgebrochen'));
+ });
+}
+// Ein Stand gelangt nur vollständig in die Kopie. Verglichen wird mit ihrem tatsächlichen Inhalt, deshalb hinterlässt
+// ein gescheiterter Vorgang keine Lücke. Gültig ist er erst mit oncomplete.
+async function mirrorPut(shot){
+ const db=mirror.handle??await mirrorOpen();
+ return new Promise((ok,bad)=>{
+  let reason=null;
+  const tx=db.transaction('data','readwrite',{durability:'strict'}),store=tx.objectStore('data'),request=store.get('head');
+  const stop=error=>{reason=error;tx.abort()};
+  tx.oncomplete=()=>ok(tx.durability==='strict');
+  tx.onabort=()=>bad(reason||tx.error||Error('Schreiben abgebrochen'));
+  request.onsuccess=()=>{
+   try{
+    const old=mirrorCleanHead(request.result),mine=old?.s===shot.s,claim=shot.claim;
+    if(mine?old.b!==shot.b||old.n>shot.n:!claim||mirrorStamp(old)!==claim.stamp){stop(MIRROR_FOREIGN);return}
+    const checks=!mine&&claim.full?{}:old?.checks||{};
+    for(const key of MIRROR_KEYS){
+     if(checks[key]===shot.checks[key])continue;
+     if(shot.values[key]===null)store.delete('v:'+key);else store.put(shot.values[key],'v:'+key);
+    }
+    if(!mine&&claim.second)store.put(claim.second,'second');
+    const head={v:1,b:shot.b,n:shot.n,c:shot.c,s:shot.s,checks:shot.checks,start:shot.start,at:shot.at,loose:shot.loose};
+    store.put({...head,h:mirrorHeadCheck(head)},'head');
+   }catch(error){stop(error)}
+  };
+ });
+}
+function mirrorTrouble(error){
+ mirror.fails++;mirror.reason=error?.name==='QuotaExceededError'?'Der Browser stellt dafür keinen Platz bereit.':String(error?.message||error);
+ if(mirror.fails>=3&&!mirror.warned){
+  mirror.warned=true;
+  mirror.notice='Die Zusatzsicherung gegen Abstürze funktioniert gerade nicht. Dein Spielstand wird weiter normal gespeichert. Beende das Spiel über das Hauptmenü und sichere deinen Stand ab und zu als Datei.';
+  renderSaveIssue();
+ }
+ renderMirrorBox();
+}
+// Höchstens ein laufender und ein wartender Stand. force startet den wartenden beim Verlassen der Seite sofort.
+function mirrorPump(force=false){
+ const shot=mirror.waiting;
+ if(!shot||mirror.running&&!force)return;
+ clearTimeout(mirror.retry);
+ mirror.waiting=null;mirror.running++;
+ const current=()=>shot.s===mirror.session;
+ const slow=setInterval(()=>{if(current())mirrorTrouble('Die Browserdatenbank antwortet nicht.')},10000);
+ let failed=false;
+ mirrorPut(shot).then(strict=>{
+  if(!current())return;
+  if(shot.claim?.second)mirror.second=shot.claim.second;
+  mirror.claim=null;mirror.fails=0;mirror.reason=strict?'':'Dieser Browser bestätigt das Schreiben auf die Platte nicht.';
+  mirror.confirmed={n:shot.n,at:Date.now()};renderMirrorBox();
+ },error=>{
+  if(!current())return;
+  failed=true;
+  if(error===MIRROR_FOREIGN){mirror.write=false;mirror.waiting=null;mirror.reason=error.message;renderMirrorBox();return}
+  mirror.waiting??=shot;mirrorTrouble(error);
+  if(mirror.fails<=3)mirror.retry=setTimeout(mirrorPump,1000*mirror.fails);
+ }).finally(()=>{clearInterval(slow);mirror.running--;if(!failed)mirrorPump()});
+}
+function mirrorQueue({values,checks,c}){
+ if(!mirror.write)return;
+ mirror.waiting={values,checks,c,s:mirror.session,b:mirror.branch,n:mirror.n,start:mirror.start,claim:mirror.claim,at:Date.now(),loose:mirror.loose};
+ mirrorPump();
+}
+// Vor dem ersten geänderten Wert, auch vor dem Journal. Misslingt der Vermerk, wird aus dieser Sitzung nichts automatisch übernommen.
+function mirrorPlan(){
+ if(!mirror.armed||mirror.before!==undefined||isolatedRunContext())return;
+ try{
+  const raw=localStorage.getItem(MIRROR_MARK_KEY);
+  localStorage.setItem(MIRROR_MARK_KEY,JSON.stringify(mirrorMark(mirror.branch,mirror.n,mirror.c||mirror.start.c,mirror.from,1)));
+  mirror.before=raw;
+ }catch(_){mirror.loose=true}
+}
+// Der Vorgang hat nichts geändert oder ist vollständig zurückgenommen: Die alte Marke gilt wieder.
+function mirrorCalm(){
+ const raw=mirror.before;
+ if(raw===undefined)return;
+ mirror.before=undefined;
+ try{if(raw===null)localStorage.removeItem(MIRROR_MARK_KEY);else localStorage.setItem(MIRROR_MARK_KEY,raw)}catch(_){/* Der Vermerk bleibt stehen. Der nächste Start behält dann im Zweifel beide Stände. */}
+}
+// Nach jedem erfolgreichen Hauptspeichern. Die Marke folgt direkt auf die Werte. Misslingt sie, zählt die Sitzung trotzdem weiter.
+function mirrorSave(){
+ if(!mirror.live||isolatedRunContext())return;
+ try{
+  const now=mirrorLocal();
+  if(now.c===mirror.c){mirrorCalm();return}
+  mirror.c=now.c;mirror.n++;
+  try{localStorage.setItem(MIRROR_MARK_KEY,JSON.stringify(mirrorMark(mirror.branch,mirror.n,now.c,mirror.from)));mirror.before=undefined}
+  catch(_){mirror.loose=true/* Der Vergleich beim nächsten Start bleibt dann vorsichtig und behält im Zweifel beide Stände. */}
+  mirrorQueue(now);
+ }catch(error){try{mirrorTrouble(error)}catch(_){/* Auch ein Anzeigefehler darf das Hauptspeichern nicht stören. */}}
+}
+// Reihenfolge: Vorhaben mit allen Werten, beide Journale sperren, Werte, Marke, Sperren lösen, Vorhaben löschen.
+// Werte ändern sich nur, solange beide Sperren stehen. Sonst hat die Übernahme nicht begonnen oder ist fertig.
+function mirrorFinishRestore(){
+ const raw=localStorage.getItem(MIRROR_RESTORE_KEY),journals=Object.values(SAVE_PROFILES).map(profile=>profile.journal);
+ const held=journals.filter(key=>localStorage.getItem(key)===MIRROR_HOLD);
+ if(raw===null&&!held.length)return 'none';
+ let done=false;
+ if(held.length===journals.length){
+  let plan=null;
+  try{plan=JSON.parse(raw)}catch(_){}
+  if(!plan||plan.v!==1||!plan.entries.every(([key])=>MIRROR_KEYS.includes(key)))return 'conflict';
+  const open=plan.entries.map(([key,old,index])=>({key,old,value:plan.values[index]}));
+  if(open.some(({key,old,value})=>{const current=localStorage.getItem(key);return current!==value&&saveCheck(current)!==old}))return 'conflict';
+  for(const {key,value} of open)if(localStorage.getItem(key)!==value)applySaveValue(key,value);
+  if(open.some(({key,value})=>localStorage.getItem(key)!==value))return 'conflict';
+  localStorage.setItem(MIRROR_MARK_KEY,JSON.stringify(plan.mark));
+  done=true;
+ }
+ for(const key of held)localStorage.removeItem(key);
+ localStorage.removeItem(MIRROR_RESTORE_KEY);
+ return done?'done':'none';
+}
+function mirrorRestore({head,values}){
+ try{
+  // Der Hauptspeicher kann in diesem Zweig schon weiter gezählt haben. Keine Nummer darf für zwei verschiedene Stände gelten.
+  const before=mirrorReadMark(localStorage.getItem(MIRROR_MARK_KEY)),used=before?[before,...before.f].filter(origin=>origin.b===head.b).map(origin=>origin.n+1):[];
+  const plan={v:1,mark:mirrorMark(head.b,Math.max(head.n,...used),head.c,[]),values:[],entries:[]};
+  let growth=0;
+  for(const key of MIRROR_KEYS){
+   const old=localStorage.getItem(key),value=values[key];
+   if(old===value)continue;
+   let index=plan.values.indexOf(value);
+   if(index<0)index=plan.values.push(value)-1;
+   plan.entries.push([key,saveCheck(old),index]);
+   growth+=Math.max(0,(value?.length||0)-(old?.length||0));
+  }
+  const raw=JSON.stringify(plan);
+  // Erst beginnen, wenn der Platz für die ganze Übernahme reicht.
+  try{localStorage.setItem(SPACE_PROBE_KEY,'x'.repeat(raw.length+growth+2000))}finally{localStorage.removeItem(SPACE_PROBE_KEY)}
+  localStorage.setItem(MIRROR_RESTORE_KEY,raw);
+  for(const profile of Object.values(SAVE_PROFILES))localStorage.setItem(profile.journal,MIRROR_HOLD);
+ }catch(_){/* Noch kein Wert geändert. mirrorFinishRestore räumt ein unvollständiges Vorhaben weg. */}
+ return mirrorFinishRestore();
+}
+function mirrorReload(){
+ try{sessionStorage.setItem(MIRROR_RESTORE_KEY,'1')}catch(_){/* Nur der Hinweis nach dem Neuladen entfällt. */}
+ location.reload();
+}
+// Vergleicht beide Stände unter der Schreibsperre, bevor irgendetwas schreibt. false: Dieses Fenster startet hier nicht weiter.
+async function mirrorStart(restore,sound){
+ Object.assign(mirror,{live:false,write:false,armed:false,before:undefined,loose:false,session:mirrorId(),claim:null,waiting:null,fails:0,reason:'',held:false,confirmed:null});
+ const raw=localStorage.getItem(MIRROR_MARK_KEY),mark=mirrorReadMark(raw),local=mirrorLocal();
+ let read=null,decision='silent',timer,remains=false;
+ try{
+  read=await Promise.race([mirrorRead(),new Promise((_,late)=>{timer=setTimeout(()=>late(Error('Die Browserdatenbank hat nicht rechtzeitig geantwortet.')),MIRROR_WAIT)})]);
+  if(read.head&&read.head.v!==1)throw Error('Die Zusatzsicherung stammt von einer neueren Spielfassung.');
+  decision=mirrorDecide({local,raw,mark,head:read.head,filled:mirrorFilled(read.values),intact:mirrorIntact(read)});
+  // Lesbares aus einer beschädigten Kopie, das der Hauptspeicher nicht enthält. Ob es neuer ist, lässt sich nicht mehr feststellen.
+  remains=decision==='damaged'&&MIRROR_PLAY_KEYS.some(key=>read.values[key]!==null&&read.values[key]!==local.values[key]);
+  mirror.second=read.second;
+ }catch(error){decision='silent';mirror.reason=String(error?.message||error)}
+ finally{clearTimeout(timer)}
+ if(decision!=='silent'&&!sound){decision='pause';mirror.reason='Im anderen Profil ist ein Speichervorgang nicht abgeschlossen.'}
+ if(decision==='silent'&&MIRROR_WRITE)mirror.notice='Die Zusatzsicherung gegen Abstürze ließ sich beim Start nicht lesen und bleibt bis zum nächsten Start aus. '+(local.empty?
+  'Fehlt dir ein Spielstand, starte das Spiel neu, bevor du weiterspielst.':'Dein Spielstand ist davon nicht betroffen und wird normal gespeichert.');
+ if(remains&&local.empty||['take','ask'].includes(decision)){
+  if(!restore||!MIRROR_RESTORE){decision='pause';mirror.reason='Die Zusatzsicherung wird beim nächsten Start neu abgeglichen.'}
+  else{
+   let answer=decision==='take'?'restore':await mirrorAsk(read,remains?'Sie ist beschädigt und lässt sich nicht im Ganzen wiederherstellen. Sichere als Datei, was noch lesbar ist.':'',!remains);
+   while(answer==='restore'){
+    const result=mirrorRestore(read);
+    if(result==='done'){mirrorReload();return false}
+    if(result==='conflict'){setSaveWriterStatus('conflict');return false}
+    if(decision==='take'){mirror.notice='Ein neuerer Stand liegt in der Zusatzsicherung. Im Browserspeicher fehlt der Platz, um ihn zu übernehmen. Du findest ihn unter „Sichern“.';break}
+    answer=await mirrorAsk(read,'Im Browserspeicher fehlt der Platz für die Wiederherstellung. Sichere den Stand als Datei.');
+   }
+   if(answer==='stop')return false;
+   if(!remains)decision='both';
+  }
+ }
+ // Ein stehengebliebener Vermerk ist hier geklärt. Ohne c schreibt der Start die Marke unter einer neuen Nummer sauber neu.
+ const keep=['same','newer'].includes(decision)&&mark?.b===read.head.b&&mark.c===local.c;
+ Object.assign(mirror,keep?{branch:mark.b,n:Math.max(mark.n+mark.p,read.head.n),from:mark.f,start:read.head.start,c:mark.p?'':local.c}:
+  {branch:mirrorId(),n:0,from:mark?[{b:mark.b,n:mark.n},...mark.f].slice(0,8):[],start:{c:local.c,m:raw},c:''});
+ mirror.armed=true;
+ if(!MIRROR_WRITE)mirror.reason='In dieser Fassung abgeschaltet.';
+ else if((decision==='both'||remains)&&read.second){
+  mirror.held=true;
+  mirror.reason='Es wird schon ein zweiter Stand aufbewahrt. Dein Spiel speichert normal weiter, nur der Schutz gegen Abstürze fehlt. Ihn als Datei zu sichern genügt nicht: Verwirf ihn danach und starte das Spiel neu.';
+  mirror.notice=(mirror.notice?'In der Zusatzsicherung liegt ein neuerer Stand, im Browserspeicher fehlt aber der Platz dafür. ':'')+'Der Schutz gegen Abstürze ist pausiert, weil schon ein zweiter Spielstand aufbewahrt wird. Dein Spiel speichert normal weiter. Unter „Sichern“ kannst du ihn als Datei speichern. Das allein genügt nicht: Verwirf ihn dort und starte das Spiel neu.';
+ }
+ else if(!['silent','pause'].includes(decision)){
+  mirror.write=true;
+  // Einen fremden oder beschädigten Stand vor dem Ersetzen aufheben, solange der eigene Speicher ihn nicht enthält.
+  const second=decision==='both'&&mirrorFilled(read.values)||remains?{at:read.head?.at??0,values:read.values}:null;
+  mirror.claim={stamp:mirrorStamp(read.head),full:decision==='none'||decision==='damaged',second};
+  if(second&&!mirror.notice&&decision==='both'&&!local.empty)mirror.notice='Im Browser liegen zwei unterschiedliche Spielstände. Du spielst mit dem aus dem Hauptspeicher weiter. Den anderen kannst du unter „Sichern“ als Datei speichern.';
+  if(decision==='damaged'&&!(remains&&local.empty))mirror.notice='Die Zusatzsicherung war beschädigt und wird neu angelegt. '+(remains?
+   'Du spielst mit dem Stand aus dem Hauptspeicher weiter. Was von der alten Sicherung noch lesbar ist, kannst du unter „Sichern“ als Datei speichern. Es kann neuer oder älter sein.':
+   local.empty?'Ein Spielstand war darin nicht mehr lesbar.':'Dein Spielstand ist davon nicht betroffen.');
+  if(keep)mirrorQueue(local);
+ }
+ return true;
+}
+// Der Speicher ist leer, die Zusatzsicherung nicht. Bis zur Entscheidung schreibt nichts.
+function mirrorAsk(read,problem,intact=true){
+ return new Promise(done=>{
+  mirror.choice={read,problem,intact,done};
+  saveWriterRelease=()=>done('stop');
+  setSaveWriterStatus('restore');
+ }).finally(()=>{mirror.choice=null;saveWriterRelease=null});
+}
+const mirrorTime=at=>mirrorDate(at)?'vom '+new Date(at).toLocaleString('de-DE',{dateStyle:'short',timeStyle:'short'}):'ohne lesbares Datum';
+function mirrorSummary(values){
+ return Object.values(SAVE_PROFILES).filter(profile=>profile.keys.some(key=>values[key]!==null)).map(profile=>{
+  const split=saveAccountSplit(profile,new Map(Object.entries(values)));
+  let souls=null;
+  try{souls=decodeKs1Account(values[profile.meta],values[profile.backup])?.souls}catch(_){}
+  const runs=profile.slots.filter(key=>values[key]!==null).length;
+  return ks1ProfileName(profile)+': '+(split?.every(part=>part.account)?'zwei unterschiedliche Konten ('+split.map(part=>part.label+' '+accountSouls(part.account)).join(', ')+')':Number.isFinite(souls)?fmt(souls)+' Seelen':'Konto nicht lesbar')+', '+runs+(runs===1?' Lauf':' Läufe');
+ }).join(' · ');
+}
+function mirrorFileButtons(values,status){
+ return Object.values(SAVE_PROFILES).filter(profile=>profile.keys.some(key=>values[key]!==null)).flatMap(profile=>{
+  const bytes=new Map(profile.keys.map(key=>[key,values[key]])),name='klingensturm-'+profile.id+'-zusatzsicherung';
+  const say=text=>{status.textContent=ks1ProfileName(profile)+': '+text+(mirror.held?' Die Zusatzsicherung bleibt pausiert, bis du den zweiten Stand verwirfst und das Spiel neu startest.':'')};
+  const buttons=saveAccountButtons(profile,bytes,name,say);
+  return buttons.length?buttons:[mkBtn(ks1ProfileName(profile)+' als Datei sichern',()=>say(downloadProfile(profile,bytes,name)))];
+ });
+}
+function mirrorChoiceView(){
+ const {read,problem,intact,done}=mirror.choice,el=document.createElement('section'),body=document.createElement('div'),row=document.createElement('div');
+ el.id='saveWriterNotice';el.dataset.kind='restore';el.setAttribute('role','alertdialog');el.setAttribute('aria-labelledby','mirrorChoiceText');
+ el.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#090807ee;padding:24px;color:#fff4de;font:18px system-ui;text-align:center;overflow:auto';
+ body.style.maxWidth='540px';row.className='row';row.style.justifyContent='center';
+ const text=document.createElement('p'),content=document.createElement('p'),status=document.createElement('p');
+ text.id='mirrorChoiceText';status.setAttribute('role','status');status.textContent=problem;
+ text.textContent='Der Spielstand in diesem Browser ist leer. In der Zusatzsicherung '+mirrorTime(read.head?.at)+' ist noch einer vorhanden.';
+ content.textContent=mirrorSummary(read.values);
+ const restore=mkBtn('Wiederherstellen',()=>done('restore'));
+ let armed=0;
+ const fresh=mkBtn('Neu beginnen',()=>{
+  if(armed&&Date.now()-armed>700){done('new');return}
+  if(!armed){armed=Date.now();fresh.textContent='Wirklich neu beginnen?';status.textContent='Der alte Stand bleibt unter „Sichern“ erhalten, bis du ihn verwirfst.'}
+ });
+ row.append(...(intact?[restore]:[]),...mirrorFileButtons(read.values,status),fresh);
+ body.append(text,content,row,status);el.append(body);document.body.appendChild(el);row.firstChild.focus();
+}
+function mirrorStateText(){
+ const seen=mirror.confirmed?' Letzte bestätigte Sicherung '+mirrorTime(mirror.confirmed.at)+'.':'',reason=mirror.reason?' '+mirror.reason:'';
+ if(!mirror.live)return 'Zusatzsicherung: wird geprüft.';
+ if(!mirror.write)return 'Zusatzsicherung: '+(mirror.held?'pausiert.':'aus.')+reason+seen;
+ return 'Zusatzsicherung: '+(mirror.fails||mirror.reason?'eingeschränkt.':'aktiv.')+reason+seen;
+}
+// Ein Anzeigefehler darf weder den Start noch das Speichern aufhalten.
+function renderMirrorBox(){
+ const box=$('mirrorBox');
+ if(!box||isolatedRunContext())return;
+ try{fillMirrorBox(box)}catch(_){box.textContent=mirrorStateText()+' Der aufbewahrte zweite Stand lässt sich nicht anzeigen.'}
+}
+function fillMirrorBox(box){
+ const text=mirrorStateText(),key=text+(mirror.second?.at??'');
+ if(box.dataset.key===key)return;
+ box.dataset.key=key;
+ box.style.background=mirror.second?'#11131ce6':'';
+ const line=document.createElement('p');line.className='help';line.textContent=text;box.replaceChildren(line);
+ if(!mirror.second)return;
+ const {at,values}=mirror.second,info=document.createElement('p'),row=document.createElement('div'),status=document.createElement('p');
+ info.textContent='Aufbewahrter zweiter Stand '+mirrorTime(at)+' · '+mirrorSummary(values)+
+  (mirror.held?'':'. Muss das Spiel einen weiteren aufbewahren, pausiert die Zusatzsicherung, bis du diesen verwirfst und neu startest.');
+ info.className=status.className='help';row.className='row';status.setAttribute('role','status');
+ let armed=0;
+ const drop=mkBtn('Zweiten Stand verwerfen',()=>{
+  if(!armed){armed=Date.now();drop.textContent='Endgültig verwerfen?';
+   status.textContent='⚠ Der zweite Stand wird endgültig gelöscht. Das lässt sich nicht rückgängig machen. Sichere vorher alles als Datei, was du noch brauchst.';return}
+  if(Date.now()-armed<700)return;
+  drop.disabled=true;
+  mirrorDropSecond().then(()=>{
+   mirror.second=null;
+   if(mirror.held){mirror.notice='';mirror.reason='Der zweite Stand ist verworfen. Starte das Spiel jetzt neu, dann läuft die Zusatzsicherung wieder.';renderSaveIssue()}
+   renderMirrorBox();
+  },()=>{drop.disabled=false;status.textContent='Das Verwerfen ist fehlgeschlagen. Der zweite Stand ist noch da.'});
+ });
+ row.append(...mirrorFileButtons(values,status),drop);box.append(info,row,status);
+}
+async function mirrorDropSecond(){
+ if(!saveWriterReady())throw Error('Schreibzugriff fehlt');
+ const db=mirror.handle??await mirrorOpen();
+ return new Promise((ok,bad)=>{
+  const tx=db.transaction('data','readwrite',{durability:'strict'});
+  tx.objectStore('data').delete('second');tx.oncomplete=()=>ok();tx.onabort=()=>bad(tx.error);
+ });
+}
 function recoverGlobalSettings(){
  const raw=localStorage.getItem(GLOBAL_SETTINGS_KEY);
  if(raw!==null){
@@ -1433,6 +1932,7 @@ function recoverGlobalSettings(){
  }
  const settings=extractGlobalSettings(readVerifiedSaveAccount(SAVE_PROFILES.classic));
  if(typeof settings.dmg==='number')settings.dmg=true;
+ mirrorPlan();
  localStorage.setItem(GLOBAL_SETTINGS_KEY,JSON.stringify(settings));
  return settings;
 }
@@ -1447,8 +1947,10 @@ function readStrengthArchive(){
 }
 function writeStrengthArchive(archive){
  const raw=JSON.stringify(archive);
+ mirrorPlan();
  localStorage.setItem(STRENGTH_ARCHIVE_KEY,raw);
  if(localStorage.getItem(STRENGTH_ARCHIVE_KEY)!==raw)throw Error('Die Sicherung der Stärke-Stufen ist nicht lesbar');
+ mirrorSave();
 }
 // Originalbytes vor dem ersten Schreiben sichern. Ein Fehler beendet den Ladevorgang ohne Migration.
 function secureStrengthSources(){
@@ -1486,6 +1988,7 @@ function reviewStrengthSources(){
  writeStrengthArchive(archive);
  if(shared){
   const clean=JSON.stringify({...settings,dmg:true});
+  mirrorPlan();
   localStorage.setItem(GLOBAL_SETTINGS_KEY,clean);
   if(localStorage.getItem(GLOBAL_SETTINGS_KEY)!==clean)throw Error('Einstellungen konnten nicht bereinigt werden');
  }
@@ -1549,9 +2052,11 @@ function saveGlobalSettings(){
  if(!saveWriterReady()||sbxTrialProfile||window.KSHudEditor?.active)return false;
  const raw=JSON.stringify(extractGlobalSettings(M));
  if(raw===saveSettingsSnapshot)return true;
+ mirrorPlan();
  try{
   localStorage.setItem(GLOBAL_SETTINGS_KEY,raw);
   saveSettingsSnapshot=raw;
+  mirrorSave();
   return true;
  }catch(_){
   setSaveWriterStatus('error');
@@ -1560,7 +2065,8 @@ function saveGlobalSettings(){
 }
 function rememberSaveProfile(id){
  if(id!==activeSaveProfile.id||!saveWriterReady())return false;
- try{localStorage.setItem(SELECTED_PROFILE_KEY,id);return true}catch(_){return false}
+ mirrorPlan();
+ try{localStorage.setItem(SELECTED_PROFILE_KEY,id);mirrorSave();return true}catch(_){return false}
 }
 function switchSaveProfile(id){
  const next=Object.hasOwn(SAVE_PROFILES,id)?SAVE_PROFILES[id]:null;
@@ -1576,6 +2082,7 @@ function switchSaveProfile(id){
   let account={},settings=extractGlobalSettings(M),snapshot=null;
   if(!isolated){
    if(!recoverSaveWrites(next)){setSaveWriterStatus('conflict');return false}
+   keepSplitAccounts(next);
    account=readVerifiedSaveAccount(next);
    settings=readSaveObject(saveSettingsSnapshot);
    snapshot=new Map(next.keys.map(key=>[key,localStorage.getItem(key)]));
@@ -1589,6 +2096,7 @@ function switchSaveProfile(id){
   curSlot=0;
   if(tutS){tutS=null;tutEl().style.display='none'}
   $('last').textContent='';
+  renderSplitBox();
   applyLoadedSettings();
   renderMenu();
   return true;
@@ -1615,8 +2123,18 @@ async function acquireSaveWriter(){
    try{
     if(permitted!==true&&navigator.serviceWorker.controller!==permitted){setSaveWriterStatus('update');return}
     if(saveWriterSnapshotBytes&&!saveWriterMatches()){setSaveWriterStatus('conflict');return}
-    secureStrengthSources();
+    const resumed=mirrorFinishRestore();
+    if(resumed==='conflict'){setSaveWriterStatus('conflict');return}
+    if(resumed==='done'){mirrorReload();return}
+    // Der Vergleich braucht abgeschlossene Speichervorgänge in beiden Profilen. Alte Journale vorher als Stärke-Quelle sichern.
+    if(Object.values(SAVE_PROFILES).some(profile=>localStorage.getItem(profile.journal)!==null))secureStrengthSources();
     if(!recoverSaveWrites()){setSaveWriterStatus('conflict');return}
+    const sound=Object.values(SAVE_PROFILES).every(profile=>{try{return profile===activeSaveProfile||recoverSaveWrites(profile)}catch(_){return false}});
+    // Vor der Zusatzsicherung und vor jedem Speichern: Beide können die abweichenden Konten ersetzen.
+    for(const profile of Object.values(SAVE_PROFILES))keepSplitAccounts(profile);
+    if(!await mirrorStart(state==='menu'&&!mirror.started,sound)||controller.signal.aborted)return;
+    if(permitted!==true&&navigator.serviceWorker.controller!==permitted){setSaveWriterStatus('update');return}
+    secureStrengthSources();
     const account=readVerifiedSaveAccount(activeSaveProfile);
     if(activeSaveProfile!==SAVE_PROFILES.classic&&localStorage.getItem(GLOBAL_SETTINGS_KEY)===null&&!recoverSaveWrites(SAVE_PROFILES.classic)){
      setSaveWriterStatus('conflict');return;
@@ -1627,6 +2145,8 @@ async function acquireSaveWriter(){
     saveWorkerController=permitted===true?null:permitted;
     setSaveWriterStatus('ready');
     if(state==='menu'){loadMeta(recoverMerchantReservation(account),settings);applyLoadedSettings();renderMenu()}
+    try{if(sessionStorage.getItem(MIRROR_RESTORE_KEY)){sessionStorage.removeItem(MIRROR_RESTORE_KEY);mirror.notice='Beim letzten Beenden ging Fortschritt im Browserspeicher verloren. Er wurde aus der Zusatzsicherung wiederhergestellt.'}}catch(_){/* Nur der Hinweis entfällt. */}
+    mirror.live=mirror.started=true;mirrorSave();renderSplitBox();renderSaveIssue();renderMirrorBox();
     await new Promise(resolve=>{saveWriterRelease=resolve});
    }catch(_){setSaveWriterStatus('error')}
   }).catch(denied).finally(done);
@@ -1634,6 +2154,8 @@ async function acquireSaveWriter(){
 }
 function suspendSaveWriter(){
  saveLoadIntent++;
+ // Den letzten Stand noch vor der Freigabe der Schreibsperre auf den Weg bringen.
+ mirrorPump(true);mirror.live=mirror.armed=false;
  saveWriterRequest?.abort();saveWriterRequest=null;
  saveWriterRelease?.();saveWriterRelease=null;
  if(saveWriterStatus==='ready')saveWriterStatus='waiting';
@@ -1876,11 +2398,18 @@ function saveSlotDate(d){
 function mkBtn(txt,f,dis){const b=document.createElement('button');b.textContent=txt;b.onclick=f;b.disabled=!!dis;return b}
 const TABS=[['play','▶ Spielen'],['modes','🎮 Modi'],['cls','🧙 Klassen'],['ally','🐾 Begleiter'],['shop','🛒 Shop'],['prest','⭐ Prestige'],['ach','🏆 Erfolge'],['best','📖 Bestiarium'],['set','⚙ Optionen'],['save','📦 Sichern']];
 function showTab(t,persist=true){M.tab=t;if(persist)saveMeta();for(const[k]of TABS)$('t_'+k).style.display=k===t?'flex':'none';for(const b of $('tabs').children)b.classList.toggle('on',b.dataset.t===t)}
+// Käufe, Prestige und Neuverteilen gelten erst, wenn der Hauptspeicher sie angenommen hat. Sonst bleibt alles beim Alten.
+function changeAccount(change){
+ if(!isolatedRunContext()&&!saveWriterReady())return false;
+ const before=structuredClone(M);
+ change();
+ // Isolierte Prüfläufe ändern nur ihren Arbeitsspeicher.
+ if(saveMeta()||isolatedRunContext())return true;
+ M=before;return false;
+}
 function buy(cost,f){
  if(!saveWriterReady()||M.souls<cost)return;
- const before=structuredClone(M);
- M.souls-=cost;f();
- if(!saveMeta())M=before;
+ changeAccount(()=>{M.souls-=cost;f()});
  renderMenu();
 }
 function subBar(par,key,tabs){M.sub=M.sub||{};const cur=M.sub[key]||tabs[0][0],b=document.createElement('div');b.className='subbar';
@@ -1961,11 +2490,11 @@ function renderMenu(){checkSaveSpace();renderSaveIssue();$('souls').textContent=
  const pr=$('prest');pr.innerHTML='';
  {const all=META.every(it=>mlv(it.k)>=10),ok=all&&(M.wins_norm||0)>0,d=document.createElement('div');d.className='item leg';d.style.width='100%';
   d.innerHTML=`<b>⭐ KONTO-PRESTIGE – ${M.stars||0}/10 Sterne</b><br><small>Jeder Stern: dauerhaft +5% Schaden, +5% HP, +5% Seelen – und deine Klinge leuchtet golden.<br>Voraussetzung: alle „Dauerhaften Werte“ auf 10/10 und einmal DAS ENDE siegreich beendet. Setzt dafür die Dauerhaften Werte auf 0 zurück (alles andere bleibt).</small>`;
-  const b=mkBtn(ok&&(M.stars||0)<10?'⭐ Prestige!':(M.stars||0)>=10?'MAX':all?'🔒 Erst DAS ENDE besiegen':'🔒 Noch nicht alles auf 10',()=>{if(!b.dataset.ok){b.dataset.ok=1;b.textContent='⚠ Wirklich? Nochmal klicken';return}for(const it of META)M[it.k]=0;M.stars=(M.stars||0)+1;saveMeta();renderMenu()},!ok||(M.stars||0)>=10);d.appendChild(b);pr.appendChild(d)}
+  const b=mkBtn(ok&&(M.stars||0)<10?'⭐ Prestige!':(M.stars||0)>=10?'MAX':all?'🔒 Erst DAS ENDE besiegen':'🔒 Noch nicht alles auf 10',()=>{if(!b.dataset.ok){b.dataset.ok=1;b.textContent='⚠ Wirklich? Nochmal klicken';return}changeAccount(()=>{for(const it of META)M[it.k]=0;M.stars=(M.stars||0)+1});renderMenu()},!ok||(M.stars||0)>=10);d.appendChild(b);pr.appendChild(d)}
  {const h=document.createElement('h3');h.textContent='🎖 Klassen-Prestige';h.style.width='100%';pr.appendChild(h);const hp=document.createElement('p');hp.className='help';hp.style.width='100%';hp.textContent='Hat eine Klasse Meisterschaft 10 erreicht, kannst du sie prestigen: Ihre Meisterschaft startet wieder bei 0, dafür bekommt sie einen Klassen-Stern (max 5). Der Joker-Slot für Meisterschaft 10 bleibt für immer erhalten.';pr.appendChild(hp);
   for(const c of CLS){if(c.secret&&!M.origin)continue;const st=(M.cstar||{})[c.k]||0,ok=MST(c.k)>=10&&st<5,d=document.createElement('div');d.className='item cls'+(st?' sel':'');
    d.innerHTML=`<b style="color:${c.col}">${c.n}</b> ${'⭐'.repeat(st)}${'☆'.repeat(5-st)}<br><small>Meisterschaft ${MST(c.k)}/10</small><br><small>Pro Stern mit dieser Klasse: +5% Schaden, +5% HP, Ulti lädt 10% schneller</small><br><small style="color:${st>=3?'#6f6':'#888'}">⭐3: Start mit einer zufälligen legendären Fähigkeit</small><br><small style="color:${st>=5?'#6f6':'#888'}">⭐5: +1 Fähigkeiten-Slot und Klassen-Aura</small>`;
-   const b=mkBtn(st>=5?'MAX':ok?'⭐ Klasse prestigen':'🔒 Meisterschaft 10 nötig',()=>{if(!b.dataset.ok){b.dataset.ok=1;b.textContent='⚠ Sicher? Nochmal klicken';return}M.cstar=M.cstar||{};M.mastEver=M.mastEver||{};M.mastEver[c.k]=1;M.cstar[c.k]=st+1;M.mast[c.k]=0;saveMeta();snd('ach');renderMenu()},!ok);d.appendChild(b);pr.appendChild(d)}}
+   const b=mkBtn(st>=5?'MAX':ok?'⭐ Klasse prestigen':'🔒 Meisterschaft 10 nötig',()=>{if(!b.dataset.ok){b.dataset.ok=1;b.textContent='⚠ Sicher? Nochmal klicken';return}if(changeAccount(()=>{M.cstar=M.cstar||{};M.mastEver=M.mastEver||{};M.mastEver[c.k]=1;M.cstar[c.k]=st+1;M.mast[c.k]=0}))snd('ach');renderMenu()},!ok);d.appendChild(b);pr.appendChild(d)}}
  const ac=$('achs');ac.innerHTML='';
  ac.append(renderChronicleRecords());
  for(const a of ACH){const got=M.ach[a.id],d=document.createElement('div');d.className='item'+(got&&M.achOn[a.id]?' sel':'');d.style.opacity=got?1:.5;
@@ -3492,10 +4021,10 @@ function loadGame(slot){
  }).catch(()=>{if(saveLoadIntent===intent&&saveWriterStatus==='ready')setSaveWriterStatus('error')})
   .finally(()=>{saveOperations--});
 }
-function saveSlotData(raw){
+function saveSlotData(raw,profileId=activeSaveProfile.id){
  try{
   const d=readSaveObject(raw);
-  if(!ks1RunValid(d,activeSaveProfile.id))return null;
+  if(!ks1RunValid(d,profileId))return null;
   checkKs1Tree(d);
   return d;
  }catch(_){return null}
@@ -10489,7 +11018,14 @@ async function importSaveCode(text,operation='merge',repairSlot=0){
    writes.push({key,value:JSON.stringify({...run,saveRevision:saveWriterRevision(key)})});
    added++;
   }
-  const current=checkKs1Account(decodeKs1Account(before.get(saveMetaKey),before.get(saveMetaBackupKey)));
+  const stored=decodeKs1Account(before.get(saveMetaKey),before.get(saveMetaBackupKey)),leftOut=leftOutAccount(profile,before);
+  let current;
+  try{current=checkKs1Account(stored)}catch(error){
+   if(!restore||!ks1Object(stored))throw error;
+   // Ein ungültiges Konto darf ersetzt werden, solange seine Nachweise gegen doppelte Auszahlung gültig sind und mitkommen.
+   current=checkKs1Account(Object.fromEntries([...KS1_RECEIPTS,'strengthClaim','metaDmg'].filter(key=>stored[key]!=null).map(key=>[key,stored[key]])));
+   leftOut.unshift({account:'Aktuelles Konto',problem:'ungültige Werte, '+accountSouls(stored)});
+  }
   const target=restore?{...source.account}:mergeImportedAccount(source.account,current);
   // Sicherungen bis U87-W66 enthalten die Stärke nicht. Fehlend bedeutet unbekannt und nicht null.
   const strengthKept=restore&&!!source.account&&!Object.hasOwn(source.account,'metaDmg')&&strengthLevel(current?.metaDmg)>0;
@@ -10510,7 +11046,7 @@ async function importSaveCode(text,operation='merge',repairSlot=0){
    const upgrades=META.filter(({k})=>Object.hasOwn(source.account,k)&&!isKs1MergeCounter(k)&&!KS1_MERGE_MAPS.includes(k));
    if(upgrades.length)skippedProgress.push('Meta-Verbesserungen ('+upgrades.map(({n})=>n).join(', ')+')');
   }
-  const plan={profile,operation,generation,intent,before,writes,added,unchanged,skipped,removed,retained,invalidSlots,skippedProgress,strengthKept,
+  const plan={profile,operation,generation,intent,before,writes,added,unchanged,skipped,removed,retained,invalidSlots,leftOut:[...leftOut,...invalidSlots],skippedProgress,strengthKept,
    hasTarget:[...before.values()].some(raw=>raw!==null)};
   verifyKs1Plan(plan);
   return plan;
@@ -10524,7 +11060,7 @@ function verifyKs1Plan(plan){
 function saveKs1RestoreBackup(plan){
  verifyKs1Plan(plan);
  if(plan.operation!=='restore'||!plan.hasTarget)throw Error('Für diese Vorschau ist keine Zielsicherung erforderlich.');
- const raw=plan.invalidSlots.length>0;
+ const raw=plan.leftOut.length>0;
  const filename='klingensturm-'+plan.profile.id+'-vor-wiederherstellung';
  if(raw){
   const snapshot={format:'Klingensturm-Rohsicherung-v1',profile:plan.profile.id,original:Object.fromEntries(plan.before)};
@@ -10552,7 +11088,13 @@ $('expBtn').onclick=()=>{
  if(worldTrialAllowed())return;
  let snapshot;
  const damaged=[];
- try{snapshot=readSaveForExport(damaged)}catch(error){ioShow('',[],error.message);return}
+ let extra=[];
+ try{
+  const stored=readStoredBytes(),name='klingensturm-'+activeSaveProfile.id,say=text=>{$('ioMsg').textContent=text};
+  extra=saveAccountButtons(activeSaveProfile,stored,name,say);
+  if(!extra.length&&leftOutAccount(activeSaveProfile,stored).length)extra=[mkBtn('Rohdaten sichern',()=>say(downloadRawProfile(activeSaveProfile,stored,name).trim()))];
+  snapshot=readSaveForExport(damaged);
+ }catch(error){ioShow('',extra,error.message);return}
  const code=saveExportCode(snapshot);
  const cp=mkBtn('📋 Kopieren',()=>{
   const text=$('ioTxt');text.select();
@@ -10561,7 +11103,7 @@ $('expBtn').onclick=()=>{
   try{navigator.clipboard.writeText(code).then(ok,fallback)}catch(_){fallback()}
  });
  const dl=mkBtn('💾 Als Datei speichern',()=>downloadSaveText(code,'klingensturm-'+snapshot.profile+'.txt','text/plain'));
- ioShow(code,[cp,dl],ks1ProfileName(SAVE_PROFILES[snapshot.profile])+' · Konto und '+Object.keys(snapshot.slots).length+' gespeicherte Läufe.'+damagedSlotNote(damaged));
+ ioShow(code,[cp,dl,...extra],ks1ProfileName(SAVE_PROFILES[snapshot.profile])+' · Konto und '+Object.keys(snapshot.slots).length+' gespeicherte Läufe.'+damagedSlotNote(damaged));
 };
 $('impBtn').onclick=()=>openKs1Import();
 function openKs1Import(repairSlot=0){
@@ -10639,16 +11181,17 @@ function openKs1Import(repairSlot=0){
      resetPreview();message.textContent='✔ '+name+': '+(operation==='restore'?'Wiederherstellung':'Zusammenführung')+' abgeschlossen.';
     }catch(error){resetPreview();message.textContent=error.message}
    },operation==='restore'&&next.hasTarget);
-   const unreadable=next.invalidSlots.length?' '+next.invalidSlots.map(({slot,problem})=>'Platz '+slot+': '+problem).join(' · ')+'.':'';
+   const unreadable=(next.invalidSlots.length?' '+next.invalidSlots.map(({slot,problem})=>'Platz '+slot+': '+problem).join(' · ')+'.':'')+
+    next.leftOut.filter(entry=>entry.account).map(entry=>' ⚠ '+entry.account+' ('+entry.problem+') wird ebenfalls ersetzt.').join('');
    if(operation==='restore'){
     message.textContent=name+' · Konto (einschließlich Seelen) und alle Lauf-Plätze werden durch die Sicherung ersetzt. '+
      next.added+' Läufe werden wiederhergestellt, '+next.removed+' belegte Plätze werden geleert. Globale Einstellungen bleiben erhalten. '+
      (next.strengthKept?'Die Sicherung enthält keine Stärke-Stufen, deine aktuelle Stufe bleibt erhalten. ':'')+
      '⚠ Seelen, die du nach dieser Sicherung verdient hast, gehen verloren. Läufe, die seitdem schon Seelen ausgezahlt haben, zahlen nach dem Wiederherstellen nur noch neuen Fortschritt aus. '+
      next.retained+' zusätzliche Buchungsnachweise bleiben gegen erneute Vergabe erhalten. Diese Nachweise buchen keine Seelen, Freischaltungen oder Waren nach.'+unreadable+
-     (next.invalidSlots.length?' Sichere die Originaldaten separat als JSON. Diese Rohsicherung dient der Diagnose und kann nicht als KS1 importiert werden.':'');
+     (next.leftOut.length?' Sichere die Originaldaten separat als JSON. Diese Rohsicherung dient der Diagnose und kann nicht als KS1 importiert werden.':'');
     const description=message.textContent;
-    if(next.hasTarget)buttons.append(mkBtn(next.invalidSlots.length?'Originaldaten als JSON sichern':'Aktuellen '+name+'-Stand sichern',()=>{
+    if(next.hasTarget)buttons.append(mkBtn(next.leftOut.length?'Originaldaten als JSON sichern':'Aktuellen '+name+'-Stand sichern',()=>{
      if(plan!==next||ticket!==inspection||input.value!==source)return;
      try{
       const raw=saveKs1RestoreBackup(next);
@@ -11799,11 +12342,14 @@ function rsCalc(){let t=0;
  return t}
 let rsArm=0;
 function rsDo(){const t=rsCalc(),back=Math.floor(t*.5);if(!t)return;
- for(const it of META)M[it.k]=0;for(const it of ELITE)M[it.k]=0;M.tal={};
- // Vor dem Menüaufbau leeren, sonst verkaufen die alten Trainingsknöpfe die erstattete Stufe weiter.
- M.mOld={};M.atr={};
- M.souls+=back;saveMeta();rsArm=0;banner='';try{snd('pick')}catch(_){}renderMenu();
- const b=document.getElementById('rsBox');if(b){b.querySelector('small').textContent=`✔ Zurückgesetzt: ${back} 👻 erstattet`}}
+ const done=changeAccount(()=>{
+  for(const it of META)M[it.k]=0;for(const it of ELITE)M[it.k]=0;M.tal={};
+  // Vor dem Menüaufbau leeren, sonst verkaufen die alten Trainingsknöpfe die erstattete Stufe weiter.
+  M.mOld={};M.atr={};
+  M.souls+=back;
+ });
+ rsArm=0;banner='';if(done)try{snd('pick')}catch(_){}renderMenu();
+ const b=document.getElementById('rsBox');if(b){b.querySelector('small').textContent=done?`✔ Zurückgesetzt: ${back} 👻 erstattet`:'❌ Speichern fehlgeschlagen. Es wurde nichts zurückgesetzt.'}}
 const renderMenuRS=renderMenu;renderMenu=function(){renderMenuRS();try{const sh=$('shop');if(!sh||!sh.parentNode)return;let b=document.getElementById('rsBox');
  if(!b){b=document.createElement('div');b.id='rsBox';b.className='item';b.style.cssText='margin:8px 0;border-color:#c96;max-width:560px'}
  const t=rsCalc(),back=Math.floor(t*.5);
@@ -13733,7 +14279,7 @@ function auPrevDraw(){const cv=$('auPrev');if(!cv||!cv.offsetParent){AUPR=0;retu
   let P=null;if(id&&id!=='off'){P={main:AUID[id],sec:[]}}else if(!id){const sc=Object.keys(M.auraOwn||{}).filter(k=>AUID[k]);P=sc.length?{main:AUID[sc[Math.floor(time/2.5)%sc.length]],sec:[]}:null}
   if(P)auDraw(P,x,y,r,0);if(pixOn())pxHero(x,y,r,1,.3,0);else{const d=gearLook((HERO[CL.k]||HERO.krieger)(CL.col));hum(x,y,r,{...d,f:1,a:.3,w:0,ic:W?W.col:'#ccc'})}if(P)auDraw(P,x,y,r,1)}catch(e){}
  ctx=o;time=t0;fxLvl=f0;CL=c0;AUPR=requestAnimationFrame(auPrevDraw)}
-function auBuy(a){if(M.souls<a.pr)return false;M.souls-=a.pr;auUnlock(a.id,true);delete M.auraNew[a.id];M.aura=a.id;saveMeta();return true}
+function auBuy(a){if(M.souls<a.pr||M.auraOwn?.[a.id])return false;return changeAccount(()=>{M.souls-=a.pr;M.auraOwn={...M.auraOwn,[a.id]:1};M.aura=a.id})}
 function auMenu(){const tc=$('t_cls');if(!tc)return;M.sub=M.sub||{};const cur=M.sub.cls||'cls',own=M.auraOwn||{},nn=Object.keys(M.auraNew||{}).filter(k=>own[k]).length;
  let bar=$('clsBar');if(!bar){bar=document.createElement('div');bar.id='clsBar';bar.className='subbar2';tc.insertBefore(bar,tc.firstChild)}bar.innerHTML='';
  for(const[k,n]of [['cls','Klassen'],['skin','Skins'],['aura','Auren'+(nn?` (${nn} neu)`:'')]]){const b=document.createElement('button');b.className='subt'+(cur===k?' on':'');b.textContent=n;b.onclick=()=>{M.sub.cls=k;saveMeta();renderMenu()};bar.appendChild(b)}
